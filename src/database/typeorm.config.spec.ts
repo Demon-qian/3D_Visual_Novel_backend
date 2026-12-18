@@ -1,0 +1,45 @@
+import { validateEnv } from '../config/env';
+import { buildDataSourceOptions } from './typeorm.config';
+
+const env = validateEnv({
+  NODE_ENV: 'test',
+  PORT: '3000',
+  CORS_ORIGIN: 'http://localhost:5173',
+  DB_HOST: '127.0.0.1',
+  DB_PORT: '3308',
+  DB_USERNAME: 'vn_app',
+  DB_PASSWORD: '',
+  DB_DATABASE: 'vn_game',
+  DB_TEST_DATABASE: 'vn_game_test',
+  DB_SYNCHRONIZE: 'false',
+});
+
+describe('buildDataSourceOptions', () => {
+  it('builds MySQL options with synchronize disabled and dev database', () => {
+    const options = buildDataSourceOptions(env);
+
+    expect(options.type).toBe('mysql');
+    expect(options.synchronize).toBe(false);
+    expect(options.migrationsRun).toBe(false);
+    if (options.type === 'mysql') {
+      expect(options.host).toBe('127.0.0.1');
+      expect(options.port).toBe(3308);
+      expect(options.database).toBe('vn_game');
+    }
+  });
+
+  it('can target the configured test database', () => {
+    const options = buildDataSourceOptions(env, env.DB_TEST_DATABASE);
+
+    expect(options.type).toBe('mysql');
+    if (options.type === 'mysql') {
+      expect(options.database).toBe('vn_game_test');
+    }
+  });
+
+  it('does not define business entities before schema confirmation', () => {
+    const options = buildDataSourceOptions(env);
+
+    expect(options.entities).toEqual([]);
+  });
+});

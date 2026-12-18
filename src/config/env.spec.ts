@@ -1,0 +1,49 @@
+import { EnvValidationError, validateEnv } from './env';
+
+const baseEnv: Record<string, string> = {
+  NODE_ENV: 'development',
+  PORT: '3000',
+  CORS_ORIGIN: 'http://localhost:5173',
+  DB_HOST: '127.0.0.1',
+  DB_PORT: '3308',
+  DB_USERNAME: 'vn_app',
+  DB_PASSWORD: '',
+  DB_DATABASE: 'vn_game',
+  DB_TEST_DATABASE: 'vn_game_test',
+  DB_SYNCHRONIZE: 'false',
+};
+
+describe('validateEnv', () => {
+  it('parses valid environment values', () => {
+    const env = validateEnv(baseEnv);
+
+    expect(env.PORT).toBe(3000);
+    expect(env.DB_PORT).toBe(3308);
+    expect(env.DB_SYNCHRONIZE).toBe('false');
+    expect(env.NODE_ENV).toBe('development');
+  });
+
+  it('defaults NODE_ENV to development', () => {
+    const env = validateEnv({ ...baseEnv, NODE_ENV: undefined });
+
+    expect(env.NODE_ENV).toBe('development');
+  });
+
+  it.each(['abc', '3000.5', '0', '65536', '', '  '])('rejects invalid PORT %p', (port) => {
+    expect(() => validateEnv({ ...baseEnv, PORT: port })).toThrow(EnvValidationError);
+  });
+
+  it('rejects DB_SYNCHRONIZE=true', () => {
+    expect(() => validateEnv({ ...baseEnv, DB_SYNCHRONIZE: 'true' })).toThrow(
+      /DB_SYNCHRONIZE: 必须为 false/,
+    );
+  });
+
+  it('rejects invalid CORS_ORIGIN', () => {
+    expect(() => validateEnv({ ...baseEnv, CORS_ORIGIN: 'not-a-url' })).toThrow(EnvValidationError);
+  });
+
+  it('reports the missing or invalid field name clearly', () => {
+    expect(() => validateEnv({ ...baseEnv, PORT: 'oops' })).toThrow(/PORT: 必须是 1-65535 的整数/);
+  });
+});

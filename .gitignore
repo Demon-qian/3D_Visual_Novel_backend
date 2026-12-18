@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+logs/
+*.log
+*.tsbuildinfo
+.eslintcache
+.env
+.env.*
+!.env.example
