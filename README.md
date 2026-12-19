@@ -61,6 +61,8 @@ npm run migration:show
 
 迁移后运行 `npm run schema:check`，实体与数据库 schema 有漂移时会非零退出；该命令与 `verify:local` 需要本机 MySQL 已启动，不加入不依赖数据库的 `verify`/CI。
 
+MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_password` 且未启用 TLS，`buildDataSourceOptions` 的 `extra.allowPublicKeyRetrieval` 设为 `true` 以允许 mysql2 获取服务器 RSA 公钥；该设置仅面向本地/CI 隔离实例，生产或公网数据库应改用 TLS 或配置可信的 `serverPublicKey`。
+
 ## 剧情内容与校验
 
 内容包位于 `content/story/`：

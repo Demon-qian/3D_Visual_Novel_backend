@@ -20,6 +20,9 @@ export function buildDataSourceOptions(
     migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
     extra: {
       charset: 'utf8mb4',
+      // 本地/CI 的隔离 MySQL 8 使用 caching_sha2_password 且未启用 TLS；
+      // 非 TLS 连接需要显式允许 mysql2 获取服务器 RSA 公钥。
+      allowPublicKeyRetrieval: true,
     },
   };
 }
