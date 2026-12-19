@@ -1210,6 +1210,11 @@
       "EnterLocationDto": {
         "type": "object",
         "properties": {
+          "playthroughId": {
+            "type": "string",
+            "example": "1",
+            "description": "目标 playthrough ID（字符串形式的自增主键）"
+          },
           "locationId": {
             "type": "string",
             "example": "loc_library",
@@ -1222,6 +1227,7 @@
           }
         },
         "required": [
+          "playthroughId",
           "locationId",
           "expectedVersion"
         ]
@@ -1229,6 +1235,11 @@
       "SubmitChoiceDto": {
         "type": "object",
         "properties": {
+          "playthroughId": {
+            "type": "string",
+            "example": "1",
+            "description": "目标 playthrough ID（字符串形式的自增主键）"
+          },
           "nodeId": {
             "type": "string",
             "example": "node_library_01",
@@ -1251,6 +1262,7 @@
           }
         },
         "required": [
+          "playthroughId",
           "nodeId",
           "choiceId",
           "expectedVersion",
@@ -1260,6 +1272,11 @@
       "InteractTriggerDto": {
         "type": "object",
         "properties": {
+          "playthroughId": {
+            "type": "string",
+            "example": "1",
+            "description": "目标 playthrough ID（字符串形式的自增主键）"
+          },
           "expectedVersion": {
             "type": "number",
             "example": 1,
@@ -1267,6 +1284,7 @@
           }
         },
         "required": [
+          "playthroughId",
           "expectedVersion"
         ]
       }

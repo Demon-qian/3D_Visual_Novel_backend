@@ -76,7 +76,10 @@ describe('vertical slice (real MySQL)', () => {
     }
   });
 
+  let activePlaythroughId = '';
+
   async function resetAndSeed(): Promise<void> {
+    activePlaythroughId = '';
     await resetBusinessTables(dataSource, env);
     await seedDatabase(seedEnv, {
       database: env.DB_TEST_DATABASE,
@@ -106,11 +109,25 @@ describe('vertical slice (real MySQL)', () => {
   function authenticatedPost(
     path: string,
     auth: AuthContext,
+    playthroughId: string = activePlaythroughId,
   ): request.Test {
-    return request(server)
+    const test = request(server)
       .post(path)
       .set('Cookie', auth.cookieHeader)
       .set('X-CSRF-Token', auth.csrfToken);
+    const originalSend = (
+      test.send as unknown as (body?: unknown) => request.Test
+    ).bind(test);
+    (test as unknown as { send: (body?: unknown) => request.Test }).send = (
+      body?: unknown,
+    ): request.Test => {
+      const merged =
+        body && typeof body === 'object' && !Array.isArray(body)
+          ? { playthroughId, ...(body as Record<string, unknown>) }
+          : body;
+      return originalSend(merged);
+    };
+    return test;
   }
 
   async function createRoaming(): Promise<{
@@ -120,9 +137,10 @@ describe('vertical slice (real MySQL)', () => {
     const auth = await login();
     const created = await authenticatedPost('/api/playthroughs/new', auth);
     expect(created.status).toBe(201);
+    activePlaythroughId = (created.body as { playthroughId: string }).playthroughId;
     return {
       auth,
-      playthroughId: (created.body as { playthroughId: string }).playthroughId,
+      playthroughId: activePlaythroughId,
     };
   }
 
@@ -204,6 +222,7 @@ describe('vertical slice (real MySQL)', () => {
       'zone_library_notice',
     ]);
     const playthroughId = createdBody.playthroughId;
+    activePlaythroughId = playthroughId;
 
     const currentRoaming = await request(server)
       .get('/api/playthroughs/current')
@@ -528,8 +547,8 @@ describe('vertical slice (real MySQL)', () => {
     expect(retried.body).toMatchObject({ version: 3 });
   });
 
-  it('rejects reusing an old playthrough idempotency key in a new playthrough', async () => {
-    const { auth } = await reachEntryNode();
+  it('rejects reusing an old playthrough idempotency key in a new playthrough but replays the original ended playthrough', async () => {
+    const { auth, playthroughId: firstPlaythroughId } = await reachEntryNode();
     await advanceToFinalNode(auth);
     const ending = await authenticatedPost(
       '/api/playthroughs/current/choices',
@@ -546,6 +565,7 @@ describe('vertical slice (real MySQL)', () => {
     expect(created.status).toBe(201);
     const secondPlaythroughId = (created.body as { playthroughId: string })
       .playthroughId;
+    activePlaythroughId = secondPlaythroughId;
     const reused = await authenticatedPost(
       '/api/playthroughs/current/choices',
       auth,
@@ -558,6 +578,20 @@ describe('vertical slice (real MySQL)', () => {
 
     expect(reused.status).toBe(409);
     expect(reused.body).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+
+    const replay = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+      firstPlaythroughId,
+    ).send({
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_true',
+      expectedVersion: 4,
+      idempotencyKey: 'cross_playthrough_key_0001',
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual(ending.body);
+
     expect(
       await dataSource
         .getRepository(PlaythroughEntity)

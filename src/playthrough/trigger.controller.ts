@@ -84,10 +84,6 @@ export class TriggerController {
     @Param('triggerId', BusinessIdPipe) triggerId: string,
     @Body() dto: InteractTriggerDto,
   ): Promise<PlaythroughStateDto> {
-    return this.playthroughService.interactTrigger(
-      user.id,
-      triggerId,
-      dto.expectedVersion,
-    );
+    return this.playthroughService.interactTrigger(user.id, triggerId, dto);
   }
 }

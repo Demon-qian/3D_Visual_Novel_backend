@@ -76,8 +76,8 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 
 - `GET /api/health` 为 liveness；`GET /api/health/ready` 检查 `DataSource.isInitialized` 并执行 `SELECT 1`，失败返回 503 `SERVICE_UNAVAILABLE`。
 - 认证：`POST /api/auth/login`（bcrypt 校验、不存在用户也执行固定 dummy bcrypt、进程内限流预占/失败退避、cost 低于配置时重哈希）、`GET /api/auth/session`、`POST /api/auth/logout`（需 CSRF）。会话使用 HttpOnly + Secure + SameSite 的 HMAC 签名无状态 Cookie（`SESSION_SECRET_PREVIOUS` 支持轮换验签），同时签发非 HttpOnly 的 CSRF Cookie，写请求通过 `X-CSRF-Token` 双提交校验；`/api/auth/**` 响应带 `Cache-Control: no-store`，5xx 对外统一“服务器内部错误”。
-- 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 只校验当前用户最新 playthrough 的归属，不要求 active，Service 再区分幂等重放、版本冲突、ended 的 422 `INVALID_STATE` 与无存档 404；所有进度接口按当前会话用户查询并二次校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
-- 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复；事实源与 checkpoint 在同一 REPEATABLE READ 只读事务读取）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；三个写事务在修改前统一校验 checkpoint 兼容性/一致性/布局兼容；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`），重放哈希绑定当前 playthrough，跨 playthrough 复用键返回 409，唯一键/死锁有限重试。
+- 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 从 DTO `playthroughId` / 路径参数校验归属，Service 再二次校验；ended 存档返回 422 `INVALID_STATE`，无任何 playthrough 才返回 404；进度接口按会话用户校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
+- 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复；事实源与 checkpoint 在同一 REPEATABLE READ 只读事务读取）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。三个写 DTO 均显式携带 `playthroughId`，Service 按该 ID 行锁推进，`request_hash` 也纳入 `playthroughId`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；三个写事务在修改前统一校验 checkpoint 兼容性/一致性/布局兼容；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`），同 user + 同 playthroughId + 同键 + 同 body 才重放；playthroughId 不同或 body 不同返回 409 `IDEMPOTENCY_CONFLICT`，唯一键/死锁有限重试。
 - 领域边界：`auth` 会话与归属；`location` 只读地点/布局并做布局兼容判断；`story` 只读内容并暴露可见节点/选项（前置条件单点实现）；`playthrough` 为进度唯一事实源，负责事务/乐观锁/幂等/碎片/快照编排；`save` 只读写 checkpoint 与快照构造/一致性校验。
 
 ## 剧情内容与校验
@@ -126,7 +126,8 @@ npm run test:integration
 
 ## 已完成状态与后续阶段
 
-- 后端阶段一范围已落地：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；本轮已修复结局后幂等重试、跨 playthrough 幂等键、写接口 checkpoint 校验与一致性读。
-- 后续阶段：前端大厅/对话/图鉴与 Three.js 漫游联调、三地点约 30 节点正式剧情、阶段四认证安全加固与旧存档兼容迁移。
+- 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定。
+- 跨端状态：前端最小登录/大厅/占位漫游/对话/结局 UI 已接入，浏览器实机跑通“登录—新游戏—进入地点—触发—选择—自动存档—刷新恢复—真结局”；前端图鉴与 Three.js 漫游未开始。
+- 后续阶段：Three.js 漫游与触发检测、大厅进度/图鉴、三地点约 30 节点正式剧情、阶段四认证安全加固与旧存档兼容迁移。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

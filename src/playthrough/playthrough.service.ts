@@ -15,6 +15,7 @@ import type { EndingType } from '../story/entities/story-node.entity';
 import { StoryNodeEntity } from '../story/entities/story-node.entity';
 import { StoryService } from '../story/story.service';
 import { EnterLocationDto } from './dto/enter-location.dto';
+import { InteractTriggerDto } from './dto/interact-trigger.dto';
 import {
   CurrentPlaythroughResponseDto,
   PlaythroughStateDto,
@@ -133,15 +134,15 @@ export class PlaythroughService {
     dto: EnterLocationDto,
   ): Promise<PlaythroughStateDto> {
     return this.transactionRunner.run(async (manager) => {
-      const playthrough = await this.repository.findCurrentByUserIdForUpdate(
-        userId,
+      const playthrough = await this.repository.findByIdForUpdate(
+        dto.playthroughId,
         manager,
       );
       if (!playthrough) {
         throw new DomainException(
           HttpStatus.NOT_FOUND,
           'PLAYTHROUGH_NOT_FOUND',
-          '没有进行中的游戏',
+          '存档不存在',
         );
       }
       this.assertOwnership(playthrough, userId);
@@ -197,23 +198,23 @@ export class PlaythroughService {
   async interactTrigger(
     userId: string,
     triggerId: string,
-    expectedVersion: number,
+    dto: InteractTriggerDto,
   ): Promise<PlaythroughStateDto> {
     return this.transactionRunner.run(async (manager) => {
-      const playthrough = await this.repository.findCurrentByUserIdForUpdate(
-        userId,
+      const playthrough = await this.repository.findByIdForUpdate(
+        dto.playthroughId,
         manager,
       );
       if (!playthrough) {
         throw new DomainException(
           HttpStatus.NOT_FOUND,
           'PLAYTHROUGH_NOT_FOUND',
-          '没有进行中的游戏',
+          '存档不存在',
         );
       }
       this.assertOwnership(playthrough, userId);
       this.assertActiveState(playthrough);
-      this.assertExpectedVersion(playthrough, expectedVersion);
+      this.assertExpectedVersion(playthrough, dto.expectedVersion);
       const locationData =
         await this.locationService.getLocationWithCurrentLayout(
           playthrough.currentLocationId,
@@ -295,7 +296,7 @@ export class PlaythroughService {
       playthrough.status = 'active';
       playthrough.endingNodeId = null;
       playthrough.endedAt = null;
-      playthrough.version = expectedVersion + 1;
+      playthrough.version = dto.expectedVersion + 1;
       const newFragmentIds: string[] = [];
       let updatedFragmentIds = checkpoint.fragmentIds;
       if (entryNode.rewardFragmentId) {
@@ -357,15 +358,15 @@ export class PlaythroughService {
     dto: SubmitChoiceDto,
   ): Promise<PlaythroughStateDto> {
     return this.transactionRunner.run(async (manager) => {
-      const playthrough = await this.repository.findCurrentByUserIdForUpdate(
-        userId,
+      const playthrough = await this.repository.findByIdForUpdate(
+        dto.playthroughId,
         manager,
       );
       if (!playthrough) {
         throw new DomainException(
           HttpStatus.NOT_FOUND,
           'PLAYTHROUGH_NOT_FOUND',
-          '没有进行中的游戏',
+          '存档不存在',
         );
       }
       this.assertOwnership(playthrough, userId);
@@ -458,7 +459,7 @@ export class PlaythroughService {
           );
         }
       }
-      const requestHash = this.computeRequestHash(playthrough.id, dto);
+      const requestHash = this.computeRequestHash(dto);
       playthrough.version = dto.expectedVersion + 1;
       if (!nextNode) {
         playthrough.status = 'active';
@@ -613,14 +614,11 @@ export class PlaythroughService {
     return { consumedNodeIds, fragmentIds, manifest, snapshot };
   }
 
-  private computeRequestHash(
-    playthroughId: string,
-    dto: SubmitChoiceDto,
-  ): string {
+  private computeRequestHash(dto: SubmitChoiceDto): string {
     return createHash('sha256')
       .update(
         JSON.stringify({
-          playthroughId,
+          playthroughId: dto.playthroughId,
           nodeId: dto.nodeId,
           choiceId: dto.choiceId,
           expectedVersion: dto.expectedVersion,
@@ -636,7 +634,8 @@ export class PlaythroughService {
   ): PlaythroughStateDto {
     if (
       log.playthroughId !== currentPlaythroughId ||
-      log.requestHash !== this.computeRequestHash(currentPlaythroughId, dto)
+      log.playthroughId !== dto.playthroughId ||
+      log.requestHash !== this.computeRequestHash(dto)
     ) {
       throw new DomainException(
         HttpStatus.CONFLICT,

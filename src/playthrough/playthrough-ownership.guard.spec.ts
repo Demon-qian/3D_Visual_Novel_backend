@@ -64,6 +64,18 @@ describe('PlaythroughOwnershipGuard', () => {
     }
   });
 
+  it('checks an explicit body playthroughId when present', async () => {
+    const { guard, repository } = createGuard();
+    repository.findById.mockResolvedValue(playthroughOf('u1'));
+    const requestWithBody = {
+      ...request,
+      body: { playthroughId: '7' },
+    } as Partial<AuthenticatedRequest>;
+
+    await expect(guard.canActivate(contextFor(requestWithBody))).resolves.toBe(true);
+    expect(repository.findById).toHaveBeenCalledWith('7');
+  });
+
   it('checks :playthroughId ownership when present', async () => {
     const { guard, repository } = createGuard();
     repository.findById.mockResolvedValue(playthroughOf('other'));

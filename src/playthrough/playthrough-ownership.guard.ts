@@ -22,18 +22,24 @@ export class PlaythroughOwnershipGuard implements CanActivate {
         '未登录或会话已失效',
       );
     }
-    const params = (
-      request as unknown as { params?: Record<string, string | undefined> }
-    ).params;
-    const paramPlaythroughId = params?.playthroughId;
-    const playthrough = paramPlaythroughId
-      ? await this.repository.findById(paramPlaythroughId)
+    const source = request as unknown as {
+      params?: Record<string, string | undefined>;
+      body?: { playthroughId?: unknown } | null;
+    };
+    const paramPlaythroughId = source.params?.playthroughId;
+    const bodyPlaythroughId = source.body?.playthroughId;
+    const explicitPlaythroughId =
+      typeof bodyPlaythroughId === 'string'
+        ? bodyPlaythroughId
+        : paramPlaythroughId;
+    const playthrough = explicitPlaythroughId
+      ? await this.repository.findById(explicitPlaythroughId)
       : await this.repository.findCurrentByUserId(user.id);
     if (!playthrough) {
       throw new DomainException(
         HttpStatus.NOT_FOUND,
         'PLAYTHROUGH_NOT_FOUND',
-        paramPlaythroughId ? '存档不存在' : '没有进行中的游戏',
+        explicitPlaythroughId ? '存档不存在' : '没有进行中的游戏',
       );
     }
     if (playthrough.userId !== user.id) {

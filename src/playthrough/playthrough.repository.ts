@@ -128,6 +128,17 @@ export class PlaythroughRepository {
     return this.playthroughRepo(manager).findOneBy({ id });
   }
 
+  findByIdForUpdate(
+    id: string,
+    manager: EntityManager,
+  ): Promise<PlaythroughEntity | null> {
+    return this.playthroughRepo(manager)
+      .createQueryBuilder('playthrough')
+      .where('playthrough.id = :id', { id })
+      .setLock('pessimistic_write')
+      .getOne();
+  }
+
   insert(
     manager: EntityManager,
     input: PlaythroughInsertInput,
