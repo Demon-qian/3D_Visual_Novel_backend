@@ -78,6 +78,15 @@ export class PlaythroughRepository {
     });
   }
 
+  findCurrentByUserId(
+    userId: string,
+    manager?: EntityManager,
+  ): Promise<PlaythroughEntity | null> {
+    return this.findActiveByUserId(userId, manager).then((active) =>
+      active ?? this.findLatestByUserId(userId, manager),
+    );
+  }
+
   findActiveByUserIdForUpdate(
     userId: string,
     manager: EntityManager,
@@ -86,6 +95,28 @@ export class PlaythroughRepository {
       .createQueryBuilder('playthrough')
       .where('playthrough.userId = :userId', { userId })
       .andWhere('playthrough.status = :status', { status: 'active' })
+      .setLock('pessimistic_write')
+      .getOne();
+  }
+
+  findCurrentByUserIdForUpdate(
+    userId: string,
+    manager: EntityManager,
+  ): Promise<PlaythroughEntity | null> {
+    return this.findActiveByUserIdForUpdate(userId, manager).then((active) =>
+      active ?? this.findLatestByUserIdForUpdate(userId, manager),
+    );
+  }
+
+  private findLatestByUserIdForUpdate(
+    userId: string,
+    manager: EntityManager,
+  ): Promise<PlaythroughEntity | null> {
+    return this.playthroughRepo(manager)
+      .createQueryBuilder('playthrough')
+      .where('playthrough.userId = :userId', { userId })
+      .orderBy('playthrough.updatedAt', 'DESC')
+      .addOrderBy('playthrough.id', 'DESC')
       .setLock('pessimistic_write')
       .getOne();
   }

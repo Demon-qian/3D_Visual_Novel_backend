@@ -130,7 +130,12 @@ describe('engineering baseline (e2e)', () => {
     const response = await request(server).get('/api/auth/session');
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ authenticated: false, user: null });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).toEqual({
+      authenticated: false,
+      user: null,
+      csrfCookieName: 'vn_csrf',
+    });
   });
 
   it('protected playthrough endpoints return 401 UNAUTHENTICATED without session', async () => {
@@ -161,22 +166,25 @@ describe('engineering baseline (e2e)', () => {
       .send({ username: 'demo_player', password: 'e2e-password' });
 
     expect(login.status).toBe(200);
+    expect(login.headers['cache-control']).toBe('no-store');
     expect(login.body).toEqual({
       authenticated: true,
       user: { id: '1', username: 'demo_player', displayName: '演示玩家' },
+      csrfCookieName: 'vn_csrf',
     });
     const setCookies = getSetCookies(login.headers['set-cookie']);
+    const csrfCookieName = (login.body as { csrfCookieName: string }).csrfCookieName;
     const sessionCookieHeader = setCookies.find((cookie) =>
       cookie.startsWith('vn_session='),
     );
     const csrfCookieHeader = setCookies.find((cookie) =>
-      cookie.startsWith('vn_csrf='),
+      cookie.startsWith(`${csrfCookieName}=`),
     );
     expect(sessionCookieHeader).toContain('HttpOnly');
     expect(csrfCookieHeader).not.toContain('HttpOnly');
     const sessionPair = cookiePair(setCookies, 'vn_session');
-    const csrfPair = cookiePair(setCookies, 'vn_csrf');
-    const csrfToken = csrfPair.slice('vn_csrf='.length);
+    const csrfPair = cookiePair(setCookies, csrfCookieName);
+    const csrfToken = csrfPair.slice(`${csrfCookieName}=`.length);
     const cookieHeader = `${sessionPair}; ${csrfPair}`;
 
     const session = await request(server)

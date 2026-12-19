@@ -28,7 +28,7 @@ export class PlaythroughOwnershipGuard implements CanActivate {
     const paramPlaythroughId = params?.playthroughId;
     const playthrough = paramPlaythroughId
       ? await this.repository.findById(paramPlaythroughId)
-      : await this.repository.findActiveByUserId(user.id);
+      : await this.repository.findCurrentByUserId(user.id);
     if (!playthrough) {
       throw new DomainException(
         HttpStatus.NOT_FOUND,

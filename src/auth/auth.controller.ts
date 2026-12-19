@@ -77,7 +77,11 @@ export class AuthController {
       sessionToken: result.sessionToken,
       csrfToken: result.csrfToken,
     });
-    return { authenticated: true, user: result.user };
+    return {
+      authenticated: true,
+      user: result.user,
+      csrfCookieName: this.env.CSRF_COOKIE_NAME,
+    };
   }
 
   @Get('session')

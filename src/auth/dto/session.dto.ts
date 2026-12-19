@@ -17,4 +17,10 @@ export class SessionResponseDto {
 
   @ApiProperty({ type: SessionUserDto, nullable: true })
   user!: SessionUserDto | null;
+
+  @ApiProperty({
+    example: 'vn_csrf',
+    description: '后端实际使用的 CSRF Cookie 名，前端据此读取 Cookie',
+  })
+  csrfCookieName!: string;
 }

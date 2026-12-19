@@ -9,7 +9,8 @@
 - 专用 MySQL 8.0.45 实例（端口 3308，库 `vn_game` / `vn_game_test`，数据目录 `/mnt/d/MySQL/vn-instance`）
   - 启停：`bash /mnt/d/MySQL/vn-instance/vn-mysql.sh start|stop|restart|status`
   - 单元测试、`validate:story`、`build` 与 `verify` 不依赖 MySQL 启动；服务启动时会建立运行时 TypeORM 连接，数据库迁移、`schema:check`、seed 与集成测试需要先启动该实例
-- 认证与 Cookie env（`docs/数据库设计.md` 3.11）：`SESSION_SECRET`（必填，≥ 32 位；生产环境禁止占位值）、`SESSION_SECRET_PREVIOUS`（逗号分隔旧密钥，每个 ≥ 32 位）、`SESSION_TTL_SECONDS`（300–2592000，默认 `604800`）、`COOKIE_SECURE`（默认 `true`，生产必须 `true`；本地 http 调试可显式设 `false`）、`COOKIE_SAMESITE`（`Strict`/`Lax`/`None`，默认 `Lax`；`None` 必须 `COOKIE_SECURE=true`）、`CSRF_COOKIE_NAME`（默认 `vn_csrf`，不得与会话 Cookie 名 `vn_session` 相同）
+- 认证与 Cookie env（`docs/数据库设计.md` 3.11）：`SESSION_SECRET`（必填，≥ 32 位；生产环境禁止占位值）、`SESSION_SECRET_PREVIOUS`（逗号分隔旧密钥，每个 ≥ 32 位）、`SESSION_TTL_SECONDS`（300–2592000，默认 `604800`）、`COOKIE_SECURE`（默认 `true`，生产必须 `true`；本地 http 调试可显式设 `false`）、`COOKIE_SAMESITE`（`Strict`/`Lax`/`None`，默认 `Lax`；`None` 必须 `COOKIE_SECURE=true`）、`CSRF_COOKIE_NAME`（默认 `vn_csrf`，不得与会话 Cookie 名 `vn_session` 相同；实际值通过 login/session 响应 `csrfCookieName` 下发给前端）
+- `TRUST_PROXY`：`false` / `true` / `loopback` / `uniquelocal`，默认 `false`；生产按实际代理拓扑配置，避免所有用户共享代理 IP
 - 数据库连接 env：`DB_SSL`（默认 `false`；建议生产启用 TLS）与 `DB_ALLOW_PUBLIC_KEY_RETRIEVAL`（development/test 默认 `true`，production 默认 `false`；生产未启用 `DB_SSL` 时禁止显式开启）
 - `PASSWORD_HASH_ROUNDS`：bcrypt cost，整数 10–14，默认 `12`（见 `.env.example`）
 - `SEED_DEMO_ACCOUNT` / `SEED_DEMO_PASSWORD`：演示账号 seed 开关与密码；默认只在 development/test 启用，密码只从 env 读取（`.env.example` 仅提供开发默认示例 `VnDemo@2026`）
@@ -74,9 +75,9 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 ## 认证与垂直切片接口（阶段一）
 
 - `GET /api/health` 为 liveness；`GET /api/health/ready` 检查 `DataSource.isInitialized` 并执行 `SELECT 1`，失败返回 503 `SERVICE_UNAVAILABLE`。
-- 认证：`POST /api/auth/login`（bcrypt 校验、进程内限流、失败退避、cost 低于配置时重哈希）、`GET /api/auth/session`、`POST /api/auth/logout`（需 CSRF）。会话使用 HttpOnly + Secure + SameSite 的 HMAC 签名无状态 Cookie（`SESSION_SECRET_PREVIOUS` 支持轮换验签），同时签发非 HttpOnly 的 CSRF Cookie，写请求通过 `X-CSRF-Token` 双提交校验。
-- 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；所有进度接口按当前会话用户查询并二次校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
-- 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`）。Continue 时从事实源组装状态并校验最新 checkpoint 的 schema/content/layout 兼容与一致性。
+- 认证：`POST /api/auth/login`（bcrypt 校验、不存在用户也执行固定 dummy bcrypt、进程内限流预占/失败退避、cost 低于配置时重哈希）、`GET /api/auth/session`、`POST /api/auth/logout`（需 CSRF）。会话使用 HttpOnly + Secure + SameSite 的 HMAC 签名无状态 Cookie（`SESSION_SECRET_PREVIOUS` 支持轮换验签），同时签发非 HttpOnly 的 CSRF Cookie，写请求通过 `X-CSRF-Token` 双提交校验；`/api/auth/**` 响应带 `Cache-Control: no-store`，5xx 对外统一“服务器内部错误”。
+- 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 只校验当前用户最新 playthrough 的归属，不要求 active，Service 再区分幂等重放、版本冲突、ended 的 422 `INVALID_STATE` 与无存档 404；所有进度接口按当前会话用户查询并二次校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
+- 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复；事实源与 checkpoint 在同一 REPEATABLE READ 只读事务读取）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；三个写事务在修改前统一校验 checkpoint 兼容性/一致性/布局兼容；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`），重放哈希绑定当前 playthrough，跨 playthrough 复用键返回 409，唯一键/死锁有限重试。
 - 领域边界：`auth` 会话与归属；`location` 只读地点/布局并做布局兼容判断；`story` 只读内容并暴露可见节点/选项（前置条件单点实现）；`playthrough` 为进度唯一事实源，负责事务/乐观锁/幂等/碎片/快照编排；`save` 只读写 checkpoint 与快照构造/一致性校验。
 
 ## 剧情内容与校验
@@ -120,12 +121,12 @@ npm run test:integration
 
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
-- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、并发仅推进一次、事务回滚）。
+- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
 - CI：`.github/workflows/ci.yml` 的 `integration` job 使用 `mysql:8.0` service 映射端口 `3308`，顺序为 `npm ci` → `cp .env.example .env` → `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
 
 ## 已完成状态与后续阶段
 
-- 后端阶段一范围已落地：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试。
+- 后端阶段一范围已落地：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；本轮已修复结局后幂等重试、跨 playthrough 幂等键、写接口 checkpoint 校验与一致性读。
 - 后续阶段：前端大厅/对话/图鉴与 Three.js 漫游联调、三地点约 30 节点正式剧情、阶段四认证安全加固与旧存档兼容迁移。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

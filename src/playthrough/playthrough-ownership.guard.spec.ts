@@ -21,7 +21,7 @@ describe('PlaythroughOwnershipGuard', () => {
   function createGuard() {
     const repository = {
       findById: jest.fn(),
-      findActiveByUserId: jest.fn(),
+      findCurrentByUserId: jest.fn(),
     };
     const guard = new PlaythroughOwnershipGuard(
       repository as unknown as PlaythroughRepository,
@@ -33,17 +33,17 @@ describe('PlaythroughOwnershipGuard', () => {
     user: { id: 'u1', username: 'demo_player', displayName: null },
   } as Partial<AuthenticatedRequest>;
 
-  it('allows the owner of the active playthrough', async () => {
+  it('allows the owner of the current playthrough', async () => {
     const { guard, repository } = createGuard();
-    repository.findActiveByUserId.mockResolvedValue(playthroughOf('u1'));
+    repository.findCurrentByUserId.mockResolvedValue(playthroughOf('u1'));
 
     await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
-    expect(repository.findActiveByUserId).toHaveBeenCalledWith('u1');
+    expect(repository.findCurrentByUserId).toHaveBeenCalledWith('u1');
   });
 
-  it('rejects with 404 when the user has no active playthrough', async () => {
+  it('rejects with 404 when the user has no current playthrough', async () => {
     const { guard, repository } = createGuard();
-    repository.findActiveByUserId.mockResolvedValue(null);
+    repository.findCurrentByUserId.mockResolvedValue(null);
 
     await expect(
       guard.canActivate(contextFor(request)),
@@ -52,7 +52,7 @@ describe('PlaythroughOwnershipGuard', () => {
 
   it('rejects another user playthrough with 403 PLAYTHROUGH_FORBIDDEN', async () => {
     const { guard, repository } = createGuard();
-    repository.findActiveByUserId.mockResolvedValue(playthroughOf('other'));
+    repository.findCurrentByUserId.mockResolvedValue(playthroughOf('other'));
 
     try {
       await guard.canActivate(contextFor(request));

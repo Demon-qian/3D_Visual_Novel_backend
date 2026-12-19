@@ -784,11 +784,17 @@
                 "$ref": "#/components/schemas/SessionUserDto"
               }
             ]
+          },
+          "csrfCookieName": {
+            "type": "string",
+            "example": "vn_csrf",
+            "description": "后端实际使用的 CSRF Cookie 名，前端据此读取 Cookie"
           }
         },
         "required": [
           "authenticated",
-          "user"
+          "user",
+          "csrfCookieName"
         ]
       },
       "LocationDto": {

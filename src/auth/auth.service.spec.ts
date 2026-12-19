@@ -50,11 +50,14 @@ describe('AuthService', () => {
     repository.findByUsernameWithPassword.mockResolvedValue(user);
 
     const result = await service.login(
-      'demo_player',
+      '  Demo_Player  ',
       'correct-password',
       '127.0.0.1',
     );
 
+    expect(repository.findByUsernameWithPassword).toHaveBeenCalledWith(
+      'demo_player',
+    );
     expect(result.user).toEqual({
       id: '7',
       username: 'demo_player',
@@ -63,6 +66,18 @@ describe('AuthService', () => {
     expect(result.sessionToken.split('.')).toHaveLength(2);
     expect(result.csrfToken.length).toBeGreaterThanOrEqual(32);
     expect(repository.updatePasswordHash).not.toHaveBeenCalled();
+  });
+
+  it('performs a dummy bcrypt comparison when the user does not exist', async () => {
+    const { service, repository } = createService();
+    repository.findByUsernameWithPassword.mockResolvedValue(null);
+    const compareSpy = jest.spyOn(bcrypt, 'compare');
+
+    await expect(
+      service.login('unknown_user', 'wrong-password', '127.0.0.1'),
+    ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    expect(compareSpy).toHaveBeenCalledTimes(1);
+    compareSpy.mockRestore();
   });
 
   it('rejects invalid credentials and rate limits repeated failures', async () => {
@@ -90,14 +105,17 @@ describe('AuthService', () => {
     await expect(service.getSession(validToken)).resolves.toEqual({
       authenticated: true,
       user: { id: '7', username: 'demo_player', displayName: '演示玩家' },
+      csrfCookieName: 'vn_csrf',
     });
     await expect(service.getSession('bad-token')).resolves.toEqual({
       authenticated: false,
       user: null,
+      csrfCookieName: 'vn_csrf',
     });
     await expect(service.getSession(undefined)).resolves.toEqual({
       authenticated: false,
       user: null,
+      csrfCookieName: 'vn_csrf',
     });
   });
 

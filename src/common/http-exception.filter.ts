@@ -87,7 +87,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = http.getRequest<RequestWithId>();
     const isHttpException = exception instanceof HttpException;
     const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
-    const message = isHttpException ? messageFromHttpException(exception) : '服务器内部错误';
+    const message =
+      status >= 500
+        ? '服务器内部错误'
+        : isHttpException
+          ? messageFromHttpException(exception)
+          : '服务器内部错误';
     const requestId = request.requestId ?? 'unknown';
     const code = resolveErrorCode(exception, status);
 

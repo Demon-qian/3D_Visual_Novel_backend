@@ -12,6 +12,7 @@ import { PlaythroughFragmentEntity } from './entities/playthrough-fragment.entit
 import { PlaythroughEntity } from './entities/playthrough.entity';
 import { SaveService } from '../save/save.service';
 import { SaveSnapshotEntity } from '../save/entities/save-snapshot.entity';
+import { SceneLayoutEntity } from '../location/entities/scene-layout.entity';
 import { seedDatabase } from '../database/seed/run-seed';
 import {
   createTestDataSource,
@@ -75,12 +76,16 @@ describe('vertical slice (real MySQL)', () => {
     }
   });
 
-  beforeEach(async () => {
+  async function resetAndSeed(): Promise<void> {
     await resetBusinessTables(dataSource, env);
     await seedDatabase(seedEnv, {
       database: env.DB_TEST_DATABASE,
       seedDemoAccount: true,
     });
+  }
+
+  beforeEach(async () => {
+    await resetAndSeed();
   });
 
   async function login(): Promise<AuthContext> {
@@ -89,10 +94,12 @@ describe('vertical slice (real MySQL)', () => {
       .send({ username: 'demo_player', password: demoPassword });
     expect(response.status).toBe(200);
     const setCookies = getSetCookies(response.headers['set-cookie']);
-    const csrfPair = cookiePair(setCookies, 'vn_csrf');
+    const csrfCookieName = (response.body as { csrfCookieName: string })
+      .csrfCookieName;
+    const csrfPair = cookiePair(setCookies, csrfCookieName);
     return {
       cookieHeader: `${cookiePair(setCookies, 'vn_session')}; ${csrfPair}`,
-      csrfToken: csrfPair.slice('vn_csrf='.length),
+      csrfToken: csrfPair.slice(`${csrfCookieName}=`.length),
     };
   }
 
@@ -106,15 +113,24 @@ describe('vertical slice (real MySQL)', () => {
       .set('X-CSRF-Token', auth.csrfToken);
   }
 
-  async function reachEntryNode(): Promise<{
+  async function createRoaming(): Promise<{
     auth: AuthContext;
     playthroughId: string;
   }> {
     const auth = await login();
     const created = await authenticatedPost('/api/playthroughs/new', auth);
     expect(created.status).toBe(201);
-    const playthroughId = (created.body as { playthroughId: string })
-      .playthroughId;
+    return {
+      auth,
+      playthroughId: (created.body as { playthroughId: string }).playthroughId,
+    };
+  }
+
+  async function reachEntryNode(): Promise<{
+    auth: AuthContext;
+    playthroughId: string;
+  }> {
+    const { auth, playthroughId } = await createRoaming();
     const entered = await authenticatedPost(
       '/api/playthroughs/enter-location',
       auth,
@@ -131,6 +147,30 @@ describe('vertical slice (real MySQL)', () => {
       visibleNode: { id: 'node_library_01', nodeType: 'story' },
     });
     return { auth, playthroughId };
+  }
+
+  async function advanceToFinalNode(auth: AuthContext): Promise<void> {
+    const take = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_01',
+      choiceId: 'choice_library_01_take',
+      expectedVersion: 2,
+      idempotencyKey: 'advance_take_0001',
+    });
+    expect(take.status).toBe(200);
+    const proceed = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_02',
+      choiceId: 'choice_library_02_continue',
+      expectedVersion: 3,
+      idempotencyKey: 'advance_continue_0001',
+    });
+    expect(proceed.status).toBe(200);
+    expect(proceed.body).toMatchObject({ visibleNode: { id: 'node_library_final' } });
   }
 
   it('runs login -> new -> enter-location -> trigger -> choice -> auto-save -> replay -> refresh recovery', async () => {
@@ -361,6 +401,18 @@ describe('vertical slice (real MySQL)', () => {
       visibleChoices: [],
     });
 
+    const retry = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_true',
+      expectedVersion: 4,
+      idempotencyKey: 'slice_true_0003',
+    });
+    expect(retry.status).toBe(200);
+    expect(retry.body).toEqual(ending.body);
+
     const current = await request(server)
       .get('/api/playthroughs/current')
       .set('Cookie', auth.cookieHeader);
@@ -474,5 +526,254 @@ describe('vertical slice (real MySQL)', () => {
     ).send(body);
     expect(retried.status).toBe(200);
     expect(retried.body).toMatchObject({ version: 3 });
+  });
+
+  it('rejects reusing an old playthrough idempotency key in a new playthrough', async () => {
+    const { auth } = await reachEntryNode();
+    await advanceToFinalNode(auth);
+    const ending = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_true',
+      expectedVersion: 4,
+      idempotencyKey: 'cross_playthrough_key_0001',
+    });
+    expect(ending.status).toBe(200);
+
+    const created = await authenticatedPost('/api/playthroughs/new', auth);
+    expect(created.status).toBe(201);
+    const secondPlaythroughId = (created.body as { playthroughId: string })
+      .playthroughId;
+    const reused = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_true',
+      expectedVersion: 4,
+      idempotencyKey: 'cross_playthrough_key_0001',
+    });
+
+    expect(reused.status).toBe(409);
+    expect(reused.body).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: secondPlaythroughId }),
+    ).toMatchObject({ version: 1, currentNodeId: null, status: 'active' });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughChoiceLogEntity)
+        .count({ where: { playthroughId: secondPlaythroughId } }),
+    ).toBe(0);
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId: secondPlaythroughId } }),
+    ).toBe(1);
+  });
+
+  it('replays the same ending request when concurrent retries use one idempotency key', async () => {
+    const { auth, playthroughId } = await reachEntryNode();
+    await advanceToFinalNode(auth);
+    const body = {
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_true',
+      expectedVersion: 4,
+      idempotencyKey: 'same_key_ending_0001',
+    };
+    const [first, second] = await Promise.all([
+      authenticatedPost('/api/playthroughs/current/choices', auth).send(body),
+      authenticatedPost('/api/playthroughs/current/choices', auth).send(body),
+    ]);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+    expect(
+      await dataSource
+        .getRepository(PlaythroughChoiceLogEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(3);
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(5);
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: playthroughId }),
+    ).toMatchObject({ version: 5, status: 'ended' });
+  });
+
+  it('returns a consistent version when submitChoice and getCurrent interleave', async () => {
+    const { auth } = await reachEntryNode();
+    const choice = authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_01',
+      choiceId: 'choice_library_01_take',
+      expectedVersion: 2,
+      idempotencyKey: 'read_consistency_0001',
+    });
+    const current = request(server)
+      .get('/api/playthroughs/current')
+      .set('Cookie', auth.cookieHeader);
+
+    const [choiceResponse, currentResponse] = await Promise.all([choice, current]);
+
+    expect(choiceResponse.status).toBe(200);
+    expect(currentResponse.status).toBe(200);
+    const version = (currentResponse.body as { playthrough: { version: number } })
+      .playthrough.version;
+    expect([2, 3]).toContain(version);
+    const visibleNode = (
+      currentResponse.body as { playthrough: { visibleNode: { id: string } } }
+    ).playthrough.visibleNode;
+    expect(visibleNode.id).toBe(
+      version === 2 ? 'node_library_01' : 'node_library_02',
+    );
+  });
+
+  it('rejects incompatible or inconsistent checkpoints before any write', async () => {
+    const cases: Array<{
+      name: string;
+      state: 'roaming' | 'dialogue';
+      status: number;
+      code: string;
+      mutate: (playthroughId: string) => Promise<void>;
+    }> = [
+      {
+        name: 'old contentVersion',
+        state: 'roaming',
+        status: 409,
+        code: 'SAVE_CONTENT_INCOMPATIBLE',
+        mutate: async (playthroughId) => {
+          const repository = dataSource.getRepository(SaveSnapshotEntity);
+          const snapshot = await repository.findOneByOrFail({
+            playthroughId,
+            version: 1,
+          });
+          await repository.update({ id: snapshot.id }, { contentVersion: '0.9.0' });
+        },
+      },
+      {
+        name: 'old schemaVersion',
+        state: 'roaming',
+        status: 409,
+        code: 'SAVE_SCHEMA_UNSUPPORTED',
+        mutate: async (playthroughId) => {
+          const repository = dataSource.getRepository(SaveSnapshotEntity);
+          const snapshot = await repository.findOneByOrFail({
+            playthroughId,
+            version: 1,
+          });
+          await repository.update({ id: snapshot.id }, { schemaVersion: 2 });
+        },
+      },
+      {
+        name: 'incompatible layoutVersion',
+        state: 'roaming',
+        status: 409,
+        code: 'LAYOUT_INCOMPATIBLE',
+        mutate: async (playthroughId) => {
+          const layoutRepository = dataSource.getRepository(SceneLayoutEntity);
+          const current = await layoutRepository.findOneByOrFail({
+            id: 'layout_library_v1',
+          });
+          await layoutRepository.save(
+            layoutRepository.create({
+              id: 'layout_library_v2',
+              locationId: 'loc_library',
+              layoutVersion: 2,
+              schemaVersion: 1,
+              compatibleFromVersion: 2,
+              layoutJson: current.layoutJson,
+              contentVersion: '1.0.0',
+            }),
+          );
+          const snapshotRepository = dataSource.getRepository(SaveSnapshotEntity);
+          const snapshot = await snapshotRepository.findOneByOrFail({
+            playthroughId,
+            version: 1,
+          });
+          await snapshotRepository.update({ id: snapshot.id }, { layoutVersion: 1 });
+        },
+      },
+      {
+        name: 'checkpoint inconsistent with facts',
+        state: 'dialogue',
+        status: 500,
+        code: 'DATA_INTEGRITY_ERROR',
+        mutate: async (playthroughId) => {
+          const repository = dataSource.getRepository(SaveSnapshotEntity);
+          const snapshot = await repository.findOneByOrFail({
+            playthroughId,
+            version: 2,
+          });
+          await repository.update(
+            { id: snapshot.id },
+            {
+              snapshotJson: {
+                ...snapshot.snapshotJson,
+                fragmentIds: ['frag_other'],
+              },
+            },
+          );
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      await resetAndSeed();
+      const prepared =
+        testCase.state === 'roaming'
+          ? await createRoaming()
+          : await reachEntryNode();
+      const expectedVersion = testCase.state === 'roaming' ? 1 : 2;
+      await testCase.mutate(prepared.playthroughId);
+
+      const responses =
+        testCase.state === 'roaming'
+          ? [
+              await authenticatedPost(
+                '/api/playthroughs/enter-location',
+                prepared.auth,
+              ).send({ locationId: 'loc_library', expectedVersion }),
+              await authenticatedPost(
+                '/api/triggers/zone_library_notice/interact',
+                prepared.auth,
+              ).send({ expectedVersion }),
+            ]
+          : [
+              await authenticatedPost(
+                '/api/playthroughs/current/choices',
+                prepared.auth,
+              ).send({
+                nodeId: 'node_library_01',
+                choiceId: 'choice_library_01_take',
+                expectedVersion,
+                idempotencyKey: `checkpoint_${testCase.code.toLowerCase()}`,
+              }),
+            ];
+
+      for (const response of responses) {
+        expect(response.status).toBe(testCase.status);
+        expect(response.body).toMatchObject({ code: testCase.code });
+      }
+      expect(
+        await dataSource
+          .getRepository(PlaythroughEntity)
+          .findOneByOrFail({ id: prepared.playthroughId }),
+      ).toMatchObject({
+        version: expectedVersion,
+        currentNodeId:
+          testCase.state === 'roaming' ? null : 'node_library_01',
+      });
+    }
   });
 });

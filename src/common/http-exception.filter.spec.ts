@@ -121,4 +121,18 @@ describe('AllExceptionsFilter', () => {
       requestId: 'req-87654321',
     });
   });
+
+  it('does not expose HttpException messages for 5xx responses', () => {
+    const result = runFilter(
+      new HttpException('database credential leaked', HttpStatus.INTERNAL_SERVER_ERROR),
+      'req-87654322',
+    );
+
+    expect(result.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(result.body).toEqual({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: '服务器内部错误',
+      requestId: 'req-87654322',
+    });
+  });
 });

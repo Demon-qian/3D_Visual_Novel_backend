@@ -135,7 +135,9 @@ function createHarness() {
   const repository = {
     findActiveByUserId: jest.fn(),
     findLatestByUserId: jest.fn(),
+    findCurrentByUserId: jest.fn(),
     findActiveByUserIdForUpdate: jest.fn(),
+    findCurrentByUserIdForUpdate: jest.fn(),
     findById: jest.fn(),
     insert: jest.fn(),
     save: jest.fn(),
@@ -176,12 +178,17 @@ function createHarness() {
     run: jest.fn((work: (manager: EntityManager) => Promise<unknown>) =>
       work({} as EntityManager),
     ),
+    runReadOnly: jest.fn((work: (manager: EntityManager) => Promise<unknown>) =>
+      work({} as EntityManager),
+    ),
   };
 
   repository.save.mockImplementation((entity: PlaythroughEntity) =>
     Promise.resolve(entity),
   );
   repository.findLatestByUserId.mockResolvedValue(null);
+  repository.findCurrentByUserId.mockResolvedValue(null);
+  repository.findCurrentByUserIdForUpdate.mockResolvedValue(null);
   repository.insert.mockImplementation(
     (_manager: EntityManager, input: Partial<PlaythroughEntity>) =>
       Promise.resolve(makePlaythrough({ ...input, id: '1' })),
@@ -208,7 +215,7 @@ function createHarness() {
   locationService.getFirstLocationWithLayout.mockResolvedValue(locationData);
   locationService.getLocationWithCurrentLayout.mockResolvedValue(locationData);
   saveService.createCheckpoint.mockResolvedValue({});
-  saveService.getLatest.mockResolvedValue(null);
+  saveService.getLatest.mockResolvedValue({});
 
   const service = new PlaythroughService(
     repository as unknown as PlaythroughRepository,
@@ -285,7 +292,7 @@ describe('PlaythroughService', () => {
   describe('enterLocation', () => {
     it('rejects ownership mismatch with 403 before changing state', async () => {
       const { service, repository, saveService } = createHarness();
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(
         makePlaythrough({ userId: 'other-user' }),
       );
 
@@ -303,7 +310,7 @@ describe('PlaythroughService', () => {
 
     it('rejects stale expectedVersion with 409 VERSION_CONFLICT', async () => {
       const { service, repository, saveService } = createHarness();
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(
         makePlaythrough({ version: 2 }),
       );
 
@@ -322,7 +329,7 @@ describe('PlaythroughService', () => {
     it('returns current state without version bump when already roaming at location', async () => {
       const { service, repository, saveService } = createHarness();
       const playthrough = makePlaythrough({ version: 1 });
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(playthrough);
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(playthrough);
 
       const result = await service.enterLocation('u1', {
         locationId: 'loc_library',
@@ -345,7 +352,7 @@ describe('PlaythroughService', () => {
         nodeType: 'completed',
         text: '公告栏已经查看过了',
       });
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(playthrough);
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(playthrough);
       repository.existsChoiceLogForNode.mockResolvedValue(true);
       storyService.findNode.mockImplementation((id: string) =>
         Promise.resolve(id === 'node_library_done' ? completedNode : null),
@@ -372,7 +379,7 @@ describe('PlaythroughService', () => {
         id: 'node_library_01',
         rewardFragmentId: 'frag_library_notice',
       });
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(playthrough);
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(playthrough);
       storyService.findNode.mockImplementation((id: string) =>
         Promise.resolve(id === 'node_library_01' ? entryNode : null),
       );
@@ -436,12 +443,15 @@ describe('PlaythroughService', () => {
       };
     }
 
-    it('replays stored result for same key and same request without transaction', async () => {
+    it('replays stored result for same key and same request inside the locked context', async () => {
       const { service, repository, transactionRunner } = createHarness();
       const storedResult = { playthroughId: '1', version: 3 } as Record<
         string,
         unknown
       >;
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(
+        makePlaythrough({ version: 3 }),
+      );
       repository.findChoiceLogByUserAndKey.mockResolvedValue(
         makeLog(storedResult),
       );
@@ -449,12 +459,15 @@ describe('PlaythroughService', () => {
       const result = await service.submitChoice('u1', dto);
 
       expect(result).toBe(storedResult);
-      expect(transactionRunner.run).not.toHaveBeenCalled();
-      expect(repository.findActiveByUserIdForUpdate).not.toHaveBeenCalled();
+      expect(transactionRunner.run).toHaveBeenCalledTimes(1);
+      expect(repository.findCurrentByUserIdForUpdate).toHaveBeenCalled();
     });
 
     it('rejects same idempotency key with different request body (409)', async () => {
       const { service, repository } = createHarness();
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(
+        makePlaythrough({ version: 3 }),
+      );
       repository.findChoiceLogByUserAndKey.mockResolvedValue(
         makeLog({ version: 3 }),
       );
@@ -471,7 +484,7 @@ describe('PlaythroughService', () => {
       repository.findActiveByUserId.mockResolvedValue(
         makePlaythrough({ version: 3 }),
       );
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(
         makePlaythrough({ version: 3 }),
       );
 
@@ -491,7 +504,7 @@ describe('PlaythroughService', () => {
         currentNodeId: 'node_library_01',
       });
       repository.findActiveByUserId.mockResolvedValue(playthrough);
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(playthrough);
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(playthrough);
       storyService.findNode.mockResolvedValue(makeNode());
       storyService.findChoice.mockResolvedValue(
         makeChoice({
@@ -519,7 +532,7 @@ describe('PlaythroughService', () => {
         currentNodeId: 'node_library_01',
       });
       repository.findActiveByUserId.mockResolvedValue(playthrough);
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(playthrough);
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(playthrough);
       storyService.findNode.mockResolvedValue(makeNode());
       storyService.findChoice.mockResolvedValue(
         makeChoice({ nodeId: 'node_library_final' }),
@@ -545,7 +558,7 @@ describe('PlaythroughService', () => {
         rewardFragmentId: 'frag_library_notice',
       });
       repository.findActiveByUserId.mockResolvedValue(playthrough);
-      repository.findActiveByUserIdForUpdate.mockResolvedValue(playthrough);
+      repository.findCurrentByUserIdForUpdate.mockResolvedValue(playthrough);
       storyService.findNode.mockImplementation((id: string) =>
         Promise.resolve(id === 'node_library_02' ? nextNode : makeNode()),
       );
@@ -617,8 +630,7 @@ describe('PlaythroughService', () => {
   describe('getCurrent', () => {
     it('returns no active playthrough without touching checkpoint', async () => {
       const { service, repository, saveService } = createHarness();
-      repository.findActiveByUserId.mockResolvedValue(null);
-      repository.findLatestByUserId.mockResolvedValue(null);
+      repository.findCurrentByUserId.mockResolvedValue(null);
 
       await expect(service.getCurrent('u1')).resolves.toEqual({
         hasActivePlaythrough: false,
@@ -643,8 +655,7 @@ describe('PlaythroughService', () => {
         endingType: 'true',
         text: '真结局',
       });
-      repository.findActiveByUserId.mockResolvedValue(null);
-      repository.findLatestByUserId.mockResolvedValue(ended);
+      repository.findCurrentByUserId.mockResolvedValue(ended);
       saveService.getLatest.mockResolvedValue({
         id: '5',
         playthroughId: '1',
@@ -671,14 +682,16 @@ describe('PlaythroughService', () => {
         visibleNode: { id: 'ending_library_true', nodeType: 'ending' },
         visibleChoices: [],
       });
-      expect(
-        storyService.getVisibleChoices,
-      ).toHaveBeenCalledWith('ending_library_true', 0);
+      expect(storyService.getVisibleChoices).toHaveBeenCalledWith(
+        'ending_library_true',
+        0,
+        expect.anything(),
+      );
     });
 
     it('rejects missing checkpoint with 500 DATA_INTEGRITY_ERROR', async () => {
       const { service, repository, saveService } = createHarness();
-      repository.findActiveByUserId.mockResolvedValue(makePlaythrough());
+      repository.findCurrentByUserId.mockResolvedValue(makePlaythrough());
       saveService.getLatest.mockResolvedValue(null);
 
       await expectDomainError(

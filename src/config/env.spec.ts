@@ -298,4 +298,18 @@ describe('validateEnv', () => {
     ).toBe(true);
     expect(validateEnv(productionBase).DB_ALLOW_PUBLIC_KEY_RETRIEVAL).toBeUndefined();
   });
+
+  it('defaults TRUST_PROXY to false and accepts explicit proxy topologies', () => {
+    expect(validateEnv(baseEnv).TRUST_PROXY).toBe(false);
+    expect(validateEnv({ ...baseEnv, TRUST_PROXY: 'true' }).TRUST_PROXY).toBe(true);
+    expect(validateEnv({ ...baseEnv, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe(
+      'loopback',
+    );
+    expect(
+      validateEnv({ ...baseEnv, TRUST_PROXY: 'uniquelocal' }).TRUST_PROXY,
+    ).toBe('uniquelocal');
+    expect(() => validateEnv({ ...baseEnv, TRUST_PROXY: 'proxy' })).toThrow(
+      /TRUST_PROXY/,
+    );
+  });
 });

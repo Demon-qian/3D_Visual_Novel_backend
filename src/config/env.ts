@@ -76,6 +76,21 @@ const csrfCookieNameSchema = z
   )
   .default(DEFAULT_CSRF_COOKIE_NAME);
 
+const trustProxySchema = z
+  .enum(['false', 'true', 'loopback', 'uniquelocal'], {
+    error: '必须为 false、true、loopback 或 uniquelocal',
+  })
+  .default('false')
+  .transform((value) => {
+    if (value === 'false') {
+      return false;
+    }
+    if (value === 'true') {
+      return true;
+    }
+    return value;
+  });
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -117,6 +132,7 @@ export const envSchema = z
     COOKIE_SECURE: cookieSecureSchema,
     COOKIE_SAMESITE: cookieSameSiteSchema,
     CSRF_COOKIE_NAME: csrfCookieNameSchema,
+    TRUST_PROXY: trustProxySchema,
     PASSWORD_HASH_ROUNDS: passwordHashRoundsSchema,
     SEED_DEMO_ACCOUNT: z.enum(['true', 'false']).optional(),
     SEED_DEMO_PASSWORD: z.string().trim().min(8, '至少 8 位').optional(),

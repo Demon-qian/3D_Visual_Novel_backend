@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import { DomainException } from '../common/domain.exception';
 import {
   getLayoutContentSchema,
@@ -22,12 +23,14 @@ export interface LocationWithLayout {
 export class LocationService {
   constructor(private readonly repository: LocationRepository) {}
 
-  async getFirstLocationWithLayout(): Promise<LocationWithLayout | null> {
-    const location = await this.repository.findFirst();
+  async getFirstLocationWithLayout(
+    manager?: EntityManager,
+  ): Promise<LocationWithLayout | null> {
+    const location = await this.repository.findFirst(manager);
     if (!location) {
       return null;
     }
-    const layout = await this.repository.findCurrentLayout(location.id);
+    const layout = await this.repository.findCurrentLayout(location.id, manager);
     if (!layout) {
       throw new DomainException(
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -40,12 +43,13 @@ export class LocationService {
 
   async getLocationWithCurrentLayout(
     locationId: string,
+    manager?: EntityManager,
   ): Promise<LocationWithLayout | null> {
-    const location = await this.repository.findById(locationId);
+    const location = await this.repository.findById(locationId, manager);
     if (!location) {
       return null;
     }
-    const layout = await this.repository.findCurrentLayout(locationId);
+    const layout = await this.repository.findCurrentLayout(locationId, manager);
     if (!layout) {
       throw new DomainException(
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -59,8 +63,9 @@ export class LocationService {
   async assertSnapshotLayoutCompatible(
     locationId: string,
     snapshotLayoutVersion: number,
+    manager?: EntityManager,
   ): Promise<void> {
-    const current = await this.repository.findCurrentLayout(locationId);
+    const current = await this.repository.findCurrentLayout(locationId, manager);
     if (!current) {
       throw new DomainException(
         HttpStatus.CONFLICT,
@@ -71,6 +76,7 @@ export class LocationService {
     const snapshotLayout = await this.repository.findLayoutByVersion(
       locationId,
       snapshotLayoutVersion,
+      manager,
     );
     if (
       !snapshotLayout ||
