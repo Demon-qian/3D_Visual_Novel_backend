@@ -73,4 +73,23 @@ describe('validateEnv', () => {
   it('reports the missing or invalid field name clearly', () => {
     expect(() => validateEnv({ ...baseEnv, PORT: 'oops' })).toThrow(/PORT: 必须是 1-65535 的整数/);
   });
+
+  it('defaults PASSWORD_HASH_ROUNDS to 12 and accepts 10-14', () => {
+    expect(validateEnv(baseEnv).PASSWORD_HASH_ROUNDS).toBe(12);
+    expect(
+      validateEnv({ ...baseEnv, PASSWORD_HASH_ROUNDS: '10' }).PASSWORD_HASH_ROUNDS,
+    ).toBe(10);
+    expect(
+      validateEnv({ ...baseEnv, PASSWORD_HASH_ROUNDS: '14' }).PASSWORD_HASH_ROUNDS,
+    ).toBe(14);
+  });
+
+  it.each(['9', '15', '12.5', 'abc', ''])(
+    'rejects invalid PASSWORD_HASH_ROUNDS %p',
+    (rounds) => {
+      expect(() =>
+        validateEnv({ ...baseEnv, PASSWORD_HASH_ROUNDS: rounds }),
+      ).toThrow(/PASSWORD_HASH_ROUNDS/);
+    },
+  );
 });

@@ -7,6 +7,20 @@ const portSchema = z
   .transform((value) => Number(value))
   .pipe(z.number().int().min(1, '必须在 1-65535 之间').max(65535, '必须在 1-65535 之间'));
 
+const passwordHashRoundsSchema = z
+  .string()
+  .trim()
+  .regex(/^\d+$/, '必须是 10-14 的整数')
+  .transform((value) => Number(value))
+  .pipe(
+    z
+      .number()
+      .int()
+      .min(10, '必须在 10-14 之间')
+      .max(14, '必须在 10-14 之间'),
+  )
+  .default(12);
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -34,6 +48,7 @@ export const envSchema = z
     DB_SYNCHRONIZE: z.literal('false', {
       error: '必须为 false，建表一律走 TypeORM migration',
     }),
+    PASSWORD_HASH_ROUNDS: passwordHashRoundsSchema,
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.DB_PASSWORD.trim() === '') {
