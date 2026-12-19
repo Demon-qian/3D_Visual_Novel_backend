@@ -1,0 +1,121 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { DomainException } from '../common/domain.exception';
+import {
+  getLayoutContentSchema,
+  type LayoutContent,
+} from '../story/content/story-schema';
+import { LocationEntity } from './entities/location.entity';
+import { SceneLayoutEntity } from './entities/scene-layout.entity';
+import {
+  LayoutDtoFactory,
+  type LocationView,
+  type SceneLayoutView,
+} from './location.types';
+import { LocationRepository } from './location.repository';
+
+export interface LocationWithLayout {
+  location: LocationView;
+  layout: SceneLayoutView;
+}
+
+@Injectable()
+export class LocationService {
+  constructor(private readonly repository: LocationRepository) {}
+
+  async getFirstLocationWithLayout(): Promise<LocationWithLayout | null> {
+    const location = await this.repository.findFirst();
+    if (!location) {
+      return null;
+    }
+    const layout = await this.repository.findCurrentLayout(location.id);
+    if (!layout) {
+      throw new DomainException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'DATA_INTEGRITY_ERROR',
+        `地点 ${location.id} 缺少场景布局`,
+      );
+    }
+    return this.compose(location, layout);
+  }
+
+  async getLocationWithCurrentLayout(
+    locationId: string,
+  ): Promise<LocationWithLayout | null> {
+    const location = await this.repository.findById(locationId);
+    if (!location) {
+      return null;
+    }
+    const layout = await this.repository.findCurrentLayout(locationId);
+    if (!layout) {
+      throw new DomainException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'DATA_INTEGRITY_ERROR',
+        `地点 ${locationId} 缺少场景布局`,
+      );
+    }
+    return this.compose(location, layout);
+  }
+
+  async assertSnapshotLayoutCompatible(
+    locationId: string,
+    snapshotLayoutVersion: number,
+  ): Promise<void> {
+    const current = await this.repository.findCurrentLayout(locationId);
+    if (!current) {
+      throw new DomainException(
+        HttpStatus.CONFLICT,
+        'LAYOUT_INCOMPATIBLE',
+        '当前地点缺少可用布局',
+      );
+    }
+    const snapshotLayout = await this.repository.findLayoutByVersion(
+      locationId,
+      snapshotLayoutVersion,
+    );
+    if (
+      !snapshotLayout ||
+      snapshotLayoutVersion < current.compatibleFromVersion ||
+      snapshotLayoutVersion > current.layoutVersion
+    ) {
+      throw new DomainException(
+        HttpStatus.CONFLICT,
+        'LAYOUT_INCOMPATIBLE',
+        `存档布局版本 ${snapshotLayoutVersion} 不在当前兼容范围内`,
+      );
+    }
+    if (snapshotLayout.schemaVersion !== current.schemaVersion) {
+      throw new DomainException(
+        HttpStatus.CONFLICT,
+        'LAYOUT_SCHEMA_UNSUPPORTED',
+        '存档布局 schema 与当前布局不兼容',
+      );
+    }
+  }
+
+  private compose(
+    location: LocationEntity,
+    layout: SceneLayoutEntity,
+  ): LocationWithLayout {
+    const schema = getLayoutContentSchema(layout.schemaVersion);
+    if (!schema) {
+      throw new DomainException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'DATA_INTEGRITY_ERROR',
+        `不支持的布局 schemaVersion：${layout.schemaVersion}`,
+      );
+    }
+    const parsed = schema.safeParse(layout.layoutJson);
+    if (!parsed.success) {
+      throw new DomainException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'DATA_INTEGRITY_ERROR',
+        `布局 ${layout.id} 数据不符合 schemaVersion ${layout.schemaVersion}`,
+      );
+    }
+    const content: LayoutContent = parsed.data;
+    return {
+      location: LayoutDtoFactory.toLocationView(location),
+      layout: LayoutDtoFactory.toLayoutView(layout, content),
+    };
+  }
+}

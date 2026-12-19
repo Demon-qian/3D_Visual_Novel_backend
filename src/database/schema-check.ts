@@ -5,7 +5,13 @@ import { buildDataSourceOptions } from './typeorm.config';
 
 async function main(): Promise<void> {
   const env = loadEnv();
-  const dataSource = new DataSource(buildDataSourceOptions(env));
+  const useTestDatabase = process.argv.includes('--test');
+  const dataSource = new DataSource(
+    buildDataSourceOptions(
+      env,
+      useTestDatabase ? env.DB_TEST_DATABASE : env.DB_DATABASE,
+    ),
+  );
   await dataSource.initialize();
 
   try {
@@ -21,7 +27,8 @@ async function main(): Promise<void> {
       return;
     }
 
-    console.log('Schema check passed: database schema matches entities.');
+    const target = useTestDatabase ? env.DB_TEST_DATABASE : env.DB_DATABASE;
+    console.log(`Schema check passed: database schema matches entities (${target}).`);
   } finally {
     await dataSource.destroy();
   }

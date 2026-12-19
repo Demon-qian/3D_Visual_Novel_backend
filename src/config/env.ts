@@ -103,6 +103,14 @@ export const envSchema = z
     DB_SYNCHRONIZE: z.literal('false', {
       error: '必须为 false，建表一律走 TypeORM migration',
     }),
+    DB_SSL: z
+      .enum(['true', 'false'], { error: '必须为 true 或 false' })
+      .transform((value) => value === 'true')
+      .default(false),
+    DB_ALLOW_PUBLIC_KEY_RETRIEVAL: z
+      .enum(['true', 'false'], { error: '必须为 true 或 false' })
+      .transform((value) => value === 'true')
+      .optional(),
     SESSION_SECRET: sessionSecretSchema,
     SESSION_SECRET_PREVIOUS: previousSecretsSchema,
     SESSION_TTL_SECONDS: sessionTtlSecondsSchema,
@@ -141,6 +149,17 @@ export const envSchema = z
         code: 'custom',
         path: ['COOKIE_SAMESITE'],
         message: 'SameSite=None 时必须同时设置 COOKIE_SECURE=true',
+      });
+    }
+    if (
+      env.NODE_ENV === 'production' &&
+      env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === true &&
+      !env.DB_SSL
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_ALLOW_PUBLIC_KEY_RETRIEVAL'],
+        message: '生产环境未启用 TLS（DB_SSL=true）时禁止开启 allowPublicKeyRetrieval',
       });
     }
     if (env.NODE_ENV === 'production') {

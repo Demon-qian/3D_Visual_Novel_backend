@@ -81,4 +81,53 @@ describe('buildDataSourceOptions', () => {
 
     expect(dataSource.entityMetadatas).toHaveLength(10);
   });
+
+  it('allows public key retrieval by default outside production', () => {
+    const options = buildDataSourceOptions(env);
+
+    expect(options.extra).toMatchObject({ allowPublicKeyRetrieval: true });
+    expect((options as { ssl?: unknown }).ssl).toBeUndefined();
+  });
+
+  it('disables public key retrieval by default in production and supports TLS', () => {
+    const envSchemaEnv = validateEnv({
+      NODE_ENV: 'production',
+      PORT: '3000',
+      CORS_ORIGIN: 'https://game.example.com',
+      DB_HOST: 'db.example.com',
+      DB_PORT: '3306',
+      DB_USERNAME: 'vn_app',
+      DB_PASSWORD: 'strong-password',
+      DB_DATABASE: 'vn_game',
+      DB_TEST_DATABASE: 'vn_game_test',
+      DB_SYNCHRONIZE: 'false',
+      SESSION_SECRET: 'sQ7vP2mX9cR4tL8wN3yB6hK1zF5jD0aE',
+    });
+    const options = buildDataSourceOptions(envSchemaEnv);
+    expect(options.extra).toMatchObject({
+      allowPublicKeyRetrieval: false,
+    });
+    expect((options as { ssl?: unknown }).ssl).toBeUndefined();
+
+    const tlsEnv = validateEnv({
+      NODE_ENV: 'production',
+      PORT: '3000',
+      CORS_ORIGIN: 'https://game.example.com',
+      DB_HOST: 'db.example.com',
+      DB_PORT: '3306',
+      DB_USERNAME: 'vn_app',
+      DB_PASSWORD: 'strong-password',
+      DB_DATABASE: 'vn_game',
+      DB_TEST_DATABASE: 'vn_game_test',
+      DB_SYNCHRONIZE: 'false',
+      DB_SSL: 'true',
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'true',
+      SESSION_SECRET: 'sQ7vP2mX9cR4tL8wN3yB6hK1zF5jD0aE',
+    });
+    const tlsOptions = buildDataSourceOptions(tlsEnv);
+    expect(tlsOptions.extra).toMatchObject({ allowPublicKeyRetrieval: true });
+    expect((tlsOptions as { ssl?: unknown }).ssl).toEqual({
+      rejectUnauthorized: true,
+    });
+  });
 });

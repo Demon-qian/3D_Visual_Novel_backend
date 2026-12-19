@@ -256,4 +256,46 @@ describe('validateEnv', () => {
       /CSRF_COOKIE_NAME: 不能与会话 Cookie 名 vn_session 相同/,
     );
   });
+
+  it('defaults DB_SSL to false and DB_ALLOW_PUBLIC_KEY_RETRIEVAL to unset', () => {
+    const env = validateEnv(baseEnv);
+
+    expect(env.DB_SSL).toBe(false);
+    expect(env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL).toBeUndefined();
+    expect(
+      validateEnv({
+        ...baseEnv,
+        DB_SSL: 'true',
+        DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'true',
+      }),
+    ).toMatchObject({ DB_SSL: true, DB_ALLOW_PUBLIC_KEY_RETRIEVAL: true });
+    expect(() => validateEnv({ ...baseEnv, DB_SSL: 'yes' })).toThrow(/DB_SSL/);
+    expect(() =>
+      validateEnv({ ...baseEnv, DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'yes' }),
+    ).toThrow(/DB_ALLOW_PUBLIC_KEY_RETRIEVAL/);
+  });
+
+  it('forbids allowPublicKeyRetrieval in production without TLS', () => {
+    const productionBase: Record<string, string> = {
+      ...baseEnv,
+      NODE_ENV: 'production',
+      DB_PASSWORD: 'strong-password',
+    };
+
+    expect(() =>
+      validateEnv({
+        ...productionBase,
+        DB_SSL: 'false',
+        DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'true',
+      }),
+    ).toThrow(/DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 生产环境未启用 TLS/);
+    expect(
+      validateEnv({
+        ...productionBase,
+        DB_SSL: 'true',
+        DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'true',
+      }).DB_ALLOW_PUBLIC_KEY_RETRIEVAL,
+    ).toBe(true);
+    expect(validateEnv(productionBase).DB_ALLOW_PUBLIC_KEY_RETRIEVAL).toBeUndefined();
+  });
 });

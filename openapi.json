@@ -43,9 +43,624 @@
             }
           }
         },
-        "summary": "健康检查",
+        "summary": "存活探针（liveness）",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/health/ready": {
+      "get": {
+        "operationId": "HealthController_getReady",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "headers": {
+              "X-Request-Id": {
+                "description": "请求追踪 ID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "数据库未就绪（SERVICE_UNAVAILABLE）",
+            "headers": {
+              "X-Request-Id": {
+                "description": "请求追踪 ID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "就绪探针（readiness）：检查数据库连接与 SELECT 1",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "description": "校验 bcrypt 密码后签发 HttpOnly 会话 Cookie 与双提交 CSRF Cookie。",
+        "operationId": "AuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数校验失败（VALIDATION_FAILED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "用户名或密码错误（INVALID_CREDENTIALS）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "登录尝试过于频繁（TOO_MANY_ATTEMPTS）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "登录",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/session": {
+      "get": {
+        "operationId": "AuthController_getSession",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "当前会话",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "description": "校验 CSRF 后清除会话与 CSRF Cookie。",
+        "operationId": "AuthController_logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "已登出"
+          },
+          "403": {
+            "description": "CSRF 校验失败（CSRF_INVALID）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "登出",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/playthroughs/new": {
+      "post": {
+        "description": "在 sortOrder 最小地点创建 active playthrough（version=1）并写入初始 checkpoint。",
+        "operationId": "PlaythroughController_createNew",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaythroughStateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数校验失败（VALIDATION_FAILED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF 校验失败（CSRF_INVALID）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "已有进行中的游戏（ACTIVE_PLAYTHROUGH_EXISTS）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "数据完整性错误（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "开始新游戏",
+        "tags": [
+          "playthroughs"
+        ]
+      }
+    },
+    "/api/playthroughs/current": {
+      "get": {
+        "description": "从 playthrough、playthrough_fragment、playthrough_choice_log 事实源组装；读取最新 checkpoint 做版本与一致性校验。",
+        "operationId": "PlaythroughController_getCurrent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentPlaythroughResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "存档归属不匹配（PLAYTHROUGH_FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "存档/布局兼容失败（SAVE_SCHEMA_UNSUPPORTED / SAVE_CONTENT_INCOMPATIBLE / LAYOUT_INCOMPATIBLE / LAYOUT_SCHEMA_UNSUPPORTED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "checkpoint 与事实源不一致（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "获取当前进度 / 继续游戏",
+        "tags": [
+          "playthroughs"
+        ]
+      }
+    },
+    "/api/playthroughs/enter-location": {
+      "post": {
+        "description": "需要 active 且 current_node_id 为空；成功后写入新 checkpoint，重复进入同一地点按幂等无操作返回。",
+        "operationId": "PlaythroughController_enterLocation",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnterLocationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaythroughStateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数校验失败（VALIDATION_FAILED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF 校验失败（CSRF_INVALID）或存档非当前用户（PLAYTHROUGH_FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "没有进行中的游戏（PLAYTHROUGH_NOT_FOUND）或地点不存在（LOCATION_NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本冲突（VERSION_CONFLICT）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "状态非法（INVALID_STATE）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "数据完整性错误（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "进入地点（漫游态）",
+        "tags": [
+          "playthroughs"
+        ]
+      }
+    },
+    "/api/playthroughs/current/choices": {
+      "post": {
+        "description": "单事务推进节点、碎片发放、版本 +1、写 choice_log（幂等键/request_hash/response_schema_version）与自动存档。",
+        "operationId": "PlaythroughController_submitChoice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitChoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaythroughStateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数校验失败（VALIDATION_FAILED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF 校验失败（CSRF_INVALID）或存档非当前用户（PLAYTHROUGH_FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "没有进行中的游戏（PLAYTHROUGH_NOT_FOUND）、节点不存在（NODE_NOT_FOUND）或选项不存在（CHOICE_NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本冲突（VERSION_CONFLICT）、幂等键同键异体（IDEMPOTENCY_CONFLICT）或幂等响应版本不受支持（IDEMPOTENCY_RESPONSE_UNSUPPORTED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "状态非法（INVALID_STATE）、非法选项（ILLEGAL_CHOICE）、前置条件不满足（PREREQUISITE_NOT_MET）或重复消耗节点（NODE_ALREADY_CONSUMED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "数据完整性错误（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "提交当前节点选项",
+        "tags": [
+          "playthroughs"
+        ]
+      }
+    },
+    "/api/triggers/{triggerId}/interact": {
+      "post": {
+        "description": "未消耗触发区从漫游态进入入口节点并自动存档；已消耗区域只读返回固定完成节点，不改状态与版本。",
+        "operationId": "TriggerController_interact",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "required": true,
+            "in": "path",
+            "description": "触发区业务 ID（布局 triggerZones[].id）",
+            "schema": {
+              "example": "zone_library_notice",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InteractTriggerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaythroughStateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败（VALIDATION_FAILED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF 校验失败（CSRF_INVALID）或存档非当前用户（PLAYTHROUGH_FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "没有进行中的游戏（PLAYTHROUGH_NOT_FOUND）或触发区不存在（TRIGGER_NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "版本冲突（VERSION_CONFLICT）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "当前正在其他对话中或存档已结束（INVALID_STATE）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "数据完整性错误（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "触发区域交互",
+        "tags": [
+          "triggers"
         ]
       }
     }
@@ -53,12 +668,19 @@
   "info": {
     "title": "3D Visual Novel API",
     "description": "3D 视觉小说前后端 REST 契约",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "contact": {}
   },
   "tags": [],
   "servers": [],
   "components": {
+    "securitySchemes": {
+      "cookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "vn_session"
+      }
+    },
     "schemas": {
       "HealthResponseDto": {
         "type": "object",
@@ -102,6 +724,544 @@
           "code",
           "message",
           "requestId"
+        ]
+      },
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "demo_player",
+            "description": "用户名"
+          },
+          "password": {
+            "type": "string",
+            "example": "your-password",
+            "description": "密码",
+            "format": "password"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "SessionUserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1"
+          },
+          "username": {
+            "type": "string",
+            "example": "demo_player"
+          },
+          "displayName": {
+            "type": "string",
+            "nullable": true,
+            "example": "演示玩家"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "displayName"
+        ]
+      },
+      "SessionResponseDto": {
+        "type": "object",
+        "properties": {
+          "authenticated": {
+            "type": "boolean",
+            "example": true
+          },
+          "user": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SessionUserDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "authenticated",
+          "user"
+        ]
+      },
+      "LocationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "loc_library"
+          },
+          "name": {
+            "type": "string",
+            "example": "图书馆"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "example": "校园里的旧图书馆"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description"
+        ]
+      },
+      "LayoutSpawnDto": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number",
+            "example": 0
+          },
+          "y": {
+            "type": "number",
+            "example": 0
+          },
+          "z": {
+            "type": "number",
+            "example": 0
+          },
+          "yaw": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "z",
+          "yaw"
+        ]
+      },
+      "BoundsDto": {
+        "type": "object",
+        "properties": {
+          "minX": {
+            "type": "number",
+            "example": -1
+          },
+          "minY": {
+            "type": "number",
+            "example": 0
+          },
+          "minZ": {
+            "type": "number",
+            "example": -1
+          },
+          "maxX": {
+            "type": "number",
+            "example": 1
+          },
+          "maxY": {
+            "type": "number",
+            "example": 2
+          },
+          "maxZ": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "minX",
+          "minY",
+          "minZ",
+          "maxX",
+          "maxY",
+          "maxZ"
+        ]
+      },
+      "GeometryBoxDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "building_main"
+          },
+          "type": {
+            "type": "string",
+            "example": "box"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/BoundsDto"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "bounds"
+        ]
+      },
+      "LayoutGeometryDto": {
+        "type": "object",
+        "properties": {
+          "buildings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GeometryBoxDto"
+            }
+          },
+          "colliders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GeometryBoxDto"
+            }
+          }
+        },
+        "required": [
+          "buildings",
+          "colliders"
+        ]
+      },
+      "TriggerZoneDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "zone_library_notice"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/BoundsDto"
+          },
+          "prompt": {
+            "type": "string",
+            "example": "查看公告栏"
+          },
+          "entryNodeId": {
+            "type": "string",
+            "example": "node_library_01"
+          },
+          "completedNodeId": {
+            "type": "string",
+            "example": "node_library_done"
+          }
+        },
+        "required": [
+          "id",
+          "bounds",
+          "prompt",
+          "entryNodeId",
+          "completedNodeId"
+        ]
+      },
+      "SceneLayoutDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "layout_library_v1"
+          },
+          "locationId": {
+            "type": "string",
+            "example": "loc_library"
+          },
+          "layoutVersion": {
+            "type": "number",
+            "example": 1
+          },
+          "schemaVersion": {
+            "type": "number",
+            "example": 1
+          },
+          "compatibleFromVersion": {
+            "type": "number",
+            "example": 1
+          },
+          "spawn": {
+            "$ref": "#/components/schemas/LayoutSpawnDto"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/LayoutGeometryDto"
+          },
+          "triggerZones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TriggerZoneDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "locationId",
+          "layoutVersion",
+          "schemaVersion",
+          "compatibleFromVersion",
+          "spawn",
+          "geometry",
+          "triggerZones"
+        ]
+      },
+      "NodeViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "node_library_01"
+          },
+          "nodeType": {
+            "type": "string",
+            "example": "story",
+            "enum": [
+              "story",
+              "ending",
+              "completed"
+            ]
+          },
+          "endingType": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "speaker": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "text": {
+            "type": "string",
+            "example": "公告栏上贴着一张褪色的社团招新海报……"
+          }
+        },
+        "required": [
+          "id",
+          "nodeType",
+          "endingType",
+          "speaker",
+          "text"
+        ]
+      },
+      "ChoiceViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "choice_library_01_take"
+          },
+          "text": {
+            "type": "string",
+            "example": "取下纸条"
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "sortOrder"
+        ]
+      },
+      "FragmentViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "frag_library_notice"
+          },
+          "name": {
+            "type": "string",
+            "example": "公告栏里的旧纸条"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "sortOrder"
+        ]
+      },
+      "PlaythroughStateDto": {
+        "type": "object",
+        "properties": {
+          "playthroughId": {
+            "type": "string",
+            "example": "1",
+            "description": "playthrough 主键（字符串形式）"
+          },
+          "status": {
+            "type": "string",
+            "example": "active",
+            "enum": [
+              "active",
+              "ended"
+            ]
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationDto"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/SceneLayoutDto"
+          },
+          "currentNodeId": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "endingNodeId": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "endingType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "normal",
+              "true",
+              null
+            ],
+            "example": null
+          },
+          "visibleNode": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NodeViewDto"
+              }
+            ]
+          },
+          "visibleChoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceViewDto"
+            }
+          },
+          "fragments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FragmentViewDto"
+            }
+          },
+          "newFragmentIds": {
+            "example": [],
+            "description": "本次操作新获得的碎片 ID（无则为空数组）",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "playthroughId",
+          "status",
+          "version",
+          "location",
+          "layout",
+          "currentNodeId",
+          "endingNodeId",
+          "endingType",
+          "visibleNode",
+          "visibleChoices",
+          "fragments",
+          "newFragmentIds"
+        ]
+      },
+      "CurrentPlaythroughResponseDto": {
+        "type": "object",
+        "properties": {
+          "hasActivePlaythrough": {
+            "type": "boolean",
+            "example": true,
+            "description": "是否存在 active 存档（ended 存档仍会通过 playthrough 返回用于展示结局）"
+          },
+          "playthrough": {
+            "nullable": true,
+            "description": "当前进度（优先 active；无 active 时返回最近一次 ended 存档）",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlaythroughStateDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "hasActivePlaythrough",
+          "playthrough"
+        ]
+      },
+      "EnterLocationDto": {
+        "type": "object",
+        "properties": {
+          "locationId": {
+            "type": "string",
+            "example": "loc_library",
+            "description": "目标地点业务 ID"
+          },
+          "expectedVersion": {
+            "type": "number",
+            "example": 1,
+            "description": "当前 playthrough 版本（乐观锁）"
+          }
+        },
+        "required": [
+          "locationId",
+          "expectedVersion"
+        ]
+      },
+      "SubmitChoiceDto": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "example": "node_library_01",
+            "description": "当前可见节点 ID"
+          },
+          "choiceId": {
+            "type": "string",
+            "example": "choice_library_01_take",
+            "description": "所选选项 ID"
+          },
+          "expectedVersion": {
+            "type": "number",
+            "example": 2,
+            "description": "当前 playthrough 版本（乐观锁）"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "example": "ck_library_01_take_0001",
+            "description": "幂等键（每次点击新生成，重试沿用原键与原请求体）"
+          }
+        },
+        "required": [
+          "nodeId",
+          "choiceId",
+          "expectedVersion",
+          "idempotencyKey"
+        ]
+      },
+      "InteractTriggerDto": {
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "number",
+            "example": 1,
+            "description": "当前 playthrough 版本（乐观锁）"
+          }
+        },
+        "required": [
+          "expectedVersion"
         ]
       }
     }

@@ -84,5 +84,8 @@ jobs:
       - name: Run test database migrations
         run: npm run migration:run:test
 
+      - name: Check test database schema matches entities
+        run: npm run schema:check -- --test
+
       - name: Run real MySQL integration tests
         run: npm run test:integration

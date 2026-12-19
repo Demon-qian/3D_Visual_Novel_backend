@@ -2,24 +2,83 @@ import 'reflect-metadata';
 import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
+import { AuthRepository } from './auth/auth.repository';
 import { configureApp } from './configure-app';
 import { loadEnv } from './config/load-env';
+
+function getSetCookies(
+  header: string | string[] | undefined,
+): string[] {
+  if (!header) {
+    return [];
+  }
+  return Array.isArray(header) ? header : [header];
+}
+
+function cookiePair(setCookies: string[], name: string): string {
+  const found = setCookies.find((cookie) => cookie.startsWith(`${name}=`));
+  if (!found) {
+    throw new Error(`missing Set-Cookie for ${name}`);
+  }
+  const pair = found.split(';')[0] ?? '';
+  return pair;
+}
 
 describe('engineering baseline (e2e)', () => {
   let app: INestApplication;
   let server: Server;
+  let authRepository: {
+    findByUsernameWithPassword: jest.Mock;
+    findById: jest.Mock;
+    updatePasswordHash: jest.Mock;
+  };
 
   beforeAll(async () => {
     const env = loadEnv();
+    const demoUser = {
+      id: '1',
+      username: 'demo_player',
+      displayName: '演示玩家',
+      passwordHash: bcrypt.hashSync('e2e-password', 10),
+    };
+    authRepository = {
+      findByUsernameWithPassword: jest.fn().mockResolvedValue(demoUser),
+      findById: jest
+        .fn()
+        .mockImplementation((id: string) =>
+          Promise.resolve(id === demoUser.id ? demoUser : null),
+        ),
+      updatePasswordHash: jest.fn().mockResolvedValue(undefined),
+    };
+    const stubRepositories = new Map<unknown, object>();
+    const stubDataSource = {
+      isInitialized: false,
+      manager: {},
+      options: { type: 'mysql' },
+      entityMetadatas: [],
+      getRepository: (entity: unknown): object => {
+        let repository = stubRepositories.get(entity);
+        if (!repository) {
+          repository = {};
+          stubRepositories.set(entity, repository);
+        }
+        return repository;
+      },
+      destroy: jest.fn(),
+      query: jest.fn(),
+    };
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule.forRoot(env)],
     })
       // 基础测试不依赖本机 MySQL：替换运行时 DataSource，避免真正建立连接。
       .overrideProvider(DataSource)
-      .useValue({ isInitialized: false, manager: {} })
+      .useValue(stubDataSource)
+      .overrideProvider(AuthRepository)
+      .useValue(authRepository)
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
     configureApp(app);
@@ -42,6 +101,17 @@ describe('engineering baseline (e2e)', () => {
     });
   });
 
+  it('GET /api/health/ready returns 503 SERVICE_UNAVAILABLE when DataSource is not initialized', async () => {
+    const response = await request(server).get('/api/health/ready');
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      code: 'SERVICE_UNAVAILABLE',
+      message: expect.any(String) as unknown,
+      requestId: expect.any(String) as unknown,
+    });
+  });
+
   it('unknown route returns unified error body with code, message and requestId', async () => {
     const response = await request(server)
       .get('/api/does-not-exist')
@@ -54,5 +124,80 @@ describe('engineering baseline (e2e)', () => {
       message: expect.any(String) as unknown,
       requestId: 'e2e-request-1234',
     });
+  });
+
+  it('GET /api/auth/session returns unauthenticated without cookies', async () => {
+    const response = await request(server).get('/api/auth/session');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ authenticated: false, user: null });
+  });
+
+  it('protected playthrough endpoints return 401 UNAUTHENTICATED without session', async () => {
+    const current = await request(server).get('/api/playthroughs/current');
+    expect(current.status).toBe(401);
+    expect(current.body).toMatchObject({ code: 'UNAUTHENTICATED' });
+
+    const createNew = await request(server).post('/api/playthroughs/new');
+    expect(createNew.status).toBe(401);
+    expect(createNew.body).toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
+  it('login validates body and rejects wrong credentials', async () => {
+    const invalid = await request(server).post('/api/auth/login').send({});
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+
+    const wrong = await request(server)
+      .post('/api/auth/login')
+      .send({ username: 'demo_player', password: 'wrong-password' });
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toMatchObject({ code: 'INVALID_CREDENTIALS' });
+  });
+
+  it('login issues signed HttpOnly session cookie + CSRF cookie, session works, CSRF guard protects writes, logout clears cookies', async () => {
+    const login = await request(server)
+      .post('/api/auth/login')
+      .send({ username: 'demo_player', password: 'e2e-password' });
+
+    expect(login.status).toBe(200);
+    expect(login.body).toEqual({
+      authenticated: true,
+      user: { id: '1', username: 'demo_player', displayName: '演示玩家' },
+    });
+    const setCookies = getSetCookies(login.headers['set-cookie']);
+    const sessionCookieHeader = setCookies.find((cookie) =>
+      cookie.startsWith('vn_session='),
+    );
+    const csrfCookieHeader = setCookies.find((cookie) =>
+      cookie.startsWith('vn_csrf='),
+    );
+    expect(sessionCookieHeader).toContain('HttpOnly');
+    expect(csrfCookieHeader).not.toContain('HttpOnly');
+    const sessionPair = cookiePair(setCookies, 'vn_session');
+    const csrfPair = cookiePair(setCookies, 'vn_csrf');
+    const csrfToken = csrfPair.slice('vn_csrf='.length);
+    const cookieHeader = `${sessionPair}; ${csrfPair}`;
+
+    const session = await request(server)
+      .get('/api/auth/session')
+      .set('Cookie', cookieHeader);
+    expect(session.status).toBe(200);
+    expect(session.body).toMatchObject({
+      authenticated: true,
+      user: { id: '1', username: 'demo_player' },
+    });
+
+    const missingCsrf = await request(server)
+      .post('/api/playthroughs/new')
+      .set('Cookie', cookieHeader);
+    expect(missingCsrf.status).toBe(403);
+    expect(missingCsrf.body).toMatchObject({ code: 'CSRF_INVALID' });
+
+    const logout = await request(server)
+      .post('/api/auth/logout')
+      .set('Cookie', cookieHeader)
+      .set('X-CSRF-Token', csrfToken);
+    expect(logout.status).toBe(204);
   });
 });

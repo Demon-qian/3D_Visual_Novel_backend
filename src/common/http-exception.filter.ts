@@ -23,7 +23,9 @@ const ERROR_CODE_BY_STATUS: Record<number, string> = {
   [HttpStatus.NOT_FOUND]: 'NOT_FOUND',
   [HttpStatus.CONFLICT]: 'CONFLICT',
   [HttpStatus.UNPROCESSABLE_ENTITY]: 'UNPROCESSABLE_ENTITY',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'TOO_MANY_REQUESTS',
   [HttpStatus.INTERNAL_SERVER_ERROR]: 'INTERNAL_SERVER_ERROR',
+  [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
 };
 
 export function errorCodeForStatus(status: number): string {
@@ -38,12 +40,22 @@ function isValidationException(exception: HttpException, status: number): boolea
   return typeof response === 'object' && 'message' in response && Array.isArray(response.message);
 }
 
+const EXPLICIT_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+
 export function resolveErrorCode(exception: unknown, status: number): string {
-  if (
-    exception instanceof HttpException &&
-    isValidationException(exception, status)
-  ) {
-    return 'VALIDATION_FAILED';
+  if (exception instanceof HttpException) {
+    const response: string | object = exception.getResponse();
+    if (
+      typeof response === 'object' &&
+      'code' in response &&
+      typeof response.code === 'string' &&
+      EXPLICIT_ERROR_CODE_PATTERN.test(response.code)
+    ) {
+      return response.code;
+    }
+    if (isValidationException(exception, status)) {
+      return 'VALIDATION_FAILED';
+    }
   }
   return errorCodeForStatus(status);
 }
