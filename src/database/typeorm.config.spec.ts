@@ -37,9 +37,31 @@ describe('buildDataSourceOptions', () => {
     }
   });
 
-  it('does not define business entities before schema confirmation', () => {
+  it('registers the ten business entities', () => {
     const options = buildDataSourceOptions(env);
+    const entities: unknown = options.entities;
 
-    expect(options.entities).toEqual([]);
+    expect(Array.isArray(entities)).toBe(true);
+    const classNames = (entities as unknown[])
+      .map((entity) => {
+        if (typeof entity !== 'function') {
+          throw new Error(`expected entity class, got ${typeof entity}`);
+        }
+        return (entity as { name: string }).name;
+      })
+      .sort();
+
+    expect(classNames).toEqual([
+      'FragmentEntity',
+      'LocationEntity',
+      'PlaythroughChoiceLogEntity',
+      'PlaythroughEntity',
+      'PlaythroughFragmentEntity',
+      'SaveSnapshotEntity',
+      'SceneLayoutEntity',
+      'StoryChoiceEntity',
+      'StoryNodeEntity',
+      'UserEntity',
+    ]);
   });
 });

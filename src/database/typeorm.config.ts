@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { DataSourceOptions } from 'typeorm';
 import type { Env } from '../config/env';
+import { ENTITIES } from './entities';
 
 export function buildDataSourceOptions(
   env: Env,
@@ -15,7 +16,7 @@ export function buildDataSourceOptions(
     database,
     synchronize: false,
     migrationsRun: false,
-    entities: [],
+    entities: [...ENTITIES],
     migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
     extra: {
       charset: 'utf8mb4',

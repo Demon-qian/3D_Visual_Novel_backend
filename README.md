@@ -32,7 +32,7 @@ npm run openapi:check      # 检查 openapi.json 是否与当前契约一致
 
 前端契约快照需由后端发布的 OpenAPI 同步后重新生成类型，不手写重复 DTO。
 
-## 数据库迁移（尚未创建业务表）
+## 数据库迁移（10 张业务表 migration 已创建）
 
 ```bash
 npm run typeorm -- --help
@@ -42,7 +42,7 @@ npm run migration:generate -- src/database/migrations/<name>
 npm run migration:run:test   # 测试库 vn_game_test
 ```
 
-`DB_SYNCHRONIZE` 固定为 `false`，建表只能走 TypeORM migration。表结构、兼容规则与认证 env 设计基线见 `docs/数据库设计.md`。
+`DB_SYNCHRONIZE` 固定为 `false`，建表只能走 TypeORM migration。当前初始 migration 为 `src/database/migrations/1797638400000-CreateCoreTables.ts`，表结构、兼容规则与认证 env 设计基线见 `docs/数据库设计.md`。
 
 ## 本轮未实现（命令入口会明确失败，不冒充通过）
 
