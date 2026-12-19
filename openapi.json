@@ -7,11 +7,37 @@
         "parameters": [],
         "responses": {
           "200": {
+            "headers": {
+              "X-Request-Id": {
+                "description": "请求追踪 ID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "统一错误响应（诊断用）",
+            "headers": {
+              "X-Request-Id": {
+                "description": "请求追踪 ID",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -51,6 +77,31 @@
         "required": [
           "status",
           "service"
+        ]
+      },
+      "ErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "VALIDATION_FAILED",
+            "description": "稳定的错误码"
+          },
+          "message": {
+            "type": "string",
+            "example": "请求参数不合法",
+            "description": "可读错误信息"
+          },
+          "requestId": {
+            "type": "string",
+            "example": "0f6c8f6e-3c5e-4b0e-9d9a-0b6f3f6f6f6f",
+            "description": "请求追踪 ID"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "requestId"
         ]
       }
     }

@@ -13,9 +13,11 @@ describe('engineering baseline (e2e)', () => {
 
   beforeAll(async () => {
     const env = loadEnv();
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule.forRoot(env)],
+    }).compile();
     app = moduleRef.createNestApplication({ logger: false });
-    configureApp(app, env);
+    configureApp(app);
     await app.init();
     server = app.getHttpServer() as Server;
   });

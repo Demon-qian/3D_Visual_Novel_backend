@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type { RequestWithId } from './request-id.middleware';
+import { sanitizeTextForLog } from './sanitize';
 
 export interface ErrorResponseBody {
   code: string;
@@ -27,6 +28,24 @@ const ERROR_CODE_BY_STATUS: Record<number, string> = {
 
 export function errorCodeForStatus(status: number): string {
   return ERROR_CODE_BY_STATUS[status] ?? `HTTP_${status}`;
+}
+
+function isValidationException(exception: HttpException, status: number): boolean {
+  if (status !== 400) {
+    return false;
+  }
+  const response: string | object = exception.getResponse();
+  return typeof response === 'object' && 'message' in response && Array.isArray(response.message);
+}
+
+export function resolveErrorCode(exception: unknown, status: number): string {
+  if (
+    exception instanceof HttpException &&
+    isValidationException(exception, status)
+  ) {
+    return 'VALIDATION_FAILED';
+  }
+  return errorCodeForStatus(status);
 }
 
 function messageFromHttpException(exception: HttpException): string {
@@ -58,19 +77,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
     const message = isHttpException ? messageFromHttpException(exception) : '服务器内部错误';
     const requestId = request.requestId ?? 'unknown';
+    const code = resolveErrorCode(exception, status);
 
-    if (!isHttpException) {
+    if (status >= 500) {
       const errorName = exception instanceof Error ? exception.name : 'UnknownError';
-      this.logger.error(
-        JSON.stringify({ requestId, status, code: errorCodeForStatus(status), errorName }),
-      );
+      const stack =
+        exception instanceof Error && typeof exception.stack === 'string'
+          ? sanitizeTextForLog(exception.stack)
+          : null;
+      this.logger.error(JSON.stringify({ requestId, status, code, errorName, stack }));
     }
 
-    const body: ErrorResponseBody = {
-      code: errorCodeForStatus(status),
-      message,
-      requestId,
-    };
+    const body: ErrorResponseBody = { code, message, requestId };
     response.status(status).json(body);
   }
 }

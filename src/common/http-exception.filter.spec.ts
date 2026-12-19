@@ -1,6 +1,15 @@
-import { HttpException, HttpStatus, type ArgumentsHost } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  type ArgumentsHost,
+} from '@nestjs/common';
 import type { Response } from 'express';
-import { AllExceptionsFilter, errorCodeForStatus } from './http-exception.filter';
+import {
+  AllExceptionsFilter,
+  errorCodeForStatus,
+  resolveErrorCode,
+} from './http-exception.filter';
 import type { RequestWithId } from './request-id.middleware';
 
 describe('errorCodeForStatus', () => {
@@ -15,6 +24,22 @@ describe('errorCodeForStatus', () => {
     [418, 'HTTP_418'],
   ] as const)('maps status %i to %s', (status, expectedCode) => {
     expect(errorCodeForStatus(status)).toBe(expectedCode);
+  });
+});
+
+describe('resolveErrorCode', () => {
+  it('returns a stable VALIDATION_FAILED code for ValidationPipe errors', () => {
+    const exception = new BadRequestException({
+      message: ['PORT 必须是整数', 'CORS_ORIGIN 不能为空'],
+      error: 'Bad Request',
+      statusCode: 400,
+    });
+
+    expect(resolveErrorCode(exception, 400)).toBe('VALIDATION_FAILED');
+  });
+
+  it('keeps BAD_REQUEST for non-validation bad requests', () => {
+    expect(resolveErrorCode(new BadRequestException('bad input'), 400)).toBe('BAD_REQUEST');
   });
 });
 
@@ -55,6 +80,24 @@ describe('AllExceptionsFilter', () => {
     expect(result.body).toEqual({
       code: 'NOT_FOUND',
       message: '资源不存在',
+      requestId: 'req-12345678',
+    });
+  });
+
+  it('returns stable validation code and readable joined message for validation errors', () => {
+    const result = runFilter(
+      new BadRequestException({
+        message: ['fieldA 不能为空', 'fieldB 不合法'],
+        error: 'Bad Request',
+        statusCode: 400,
+      }),
+      'req-12345678',
+    );
+
+    expect(result.statusCode).toBe(HttpStatus.BAD_REQUEST);
+    expect(result.body).toEqual({
+      code: 'VALIDATION_FAILED',
+      message: 'fieldA 不能为空; fieldB 不合法',
       requestId: 'req-12345678',
     });
   });

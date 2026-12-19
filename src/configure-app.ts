@@ -2,9 +2,11 @@ import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { AllExceptionsFilter } from './common/http-exception.filter';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { requestLogMiddleware } from './common/request-log.middleware';
+import { APP_ENV } from './config/app-config.module';
 import type { Env } from './config/env';
 
-export function configureApp(app: INestApplication, env: Env): void {
+export function configureApp(app: INestApplication): Env {
+  const env = app.get<Env>(APP_ENV);
   app.setGlobalPrefix('api');
   app.use(requestIdMiddleware);
   app.use(requestLogMiddleware);
@@ -22,4 +24,5 @@ export function configureApp(app: INestApplication, env: Env): void {
     }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());
+  return env;
 }

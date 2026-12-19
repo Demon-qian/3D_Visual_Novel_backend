@@ -7,32 +7,43 @@ const portSchema = z
   .transform((value) => Number(value))
   .pipe(z.number().int().min(1, '必须在 1-65535 之间').max(65535, '必须在 1-65535 之间'));
 
-export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: portSchema,
-  CORS_ORIGIN: z
-    .string()
-    .trim()
-    .min(1, '不能为空')
-    .refine(
-      (value) =>
-        value
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: portSchema,
+    CORS_ORIGIN: z
+      .string()
+      .trim()
+      .min(1, '不能为空')
+      .refine((value) => {
+        const origins = value
           .split(',')
           .map((origin) => origin.trim())
-          .filter(Boolean)
-          .every((origin) => URL.canParse(origin)),
-      '必须是合法的 URL 或逗号分隔的 URL 列表',
-    ),
-  DB_HOST: z.string().trim().min(1, '不能为空'),
-  DB_PORT: portSchema,
-  DB_USERNAME: z.string().trim().min(1, '不能为空'),
-  DB_PASSWORD: z.string().default(''),
-  DB_DATABASE: z.string().trim().min(1, '不能为空'),
-  DB_TEST_DATABASE: z.string().trim().min(1, '不能为空'),
-  DB_SYNCHRONIZE: z.literal('false', {
-    error: '必须为 false，建表一律走 TypeORM migration',
-  }),
-});
+          .filter(Boolean);
+        return (
+          origins.length > 0 &&
+          origins.every((origin) => !origin.includes('*') && URL.canParse(origin))
+        );
+      }, '必须是合法的 URL 或逗号分隔的 URL 列表，且不能包含通配符'),
+    DB_HOST: z.string().trim().min(1, '不能为空'),
+    DB_PORT: portSchema,
+    DB_USERNAME: z.string().trim().min(1, '不能为空'),
+    DB_PASSWORD: z.string().default(''),
+    DB_DATABASE: z.string().trim().min(1, '不能为空'),
+    DB_TEST_DATABASE: z.string().trim().min(1, '不能为空'),
+    DB_SYNCHRONIZE: z.literal('false', {
+      error: '必须为 false，建表一律走 TypeORM migration',
+    }),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production' && env.DB_PASSWORD.trim() === '') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_PASSWORD'],
+        message: '生产环境不能为空',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

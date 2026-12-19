@@ -3,7 +3,6 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { configureApp } from './configure-app';
-import type { Env } from './config/env';
 import { loadEnv } from './config/load-env';
 
 function printStartupError(error: unknown): void {
@@ -11,19 +10,12 @@ function printStartupError(error: unknown): void {
 }
 
 async function bootstrap(): Promise<void> {
-  let env: Env;
   try {
-    env = loadEnv();
-  } catch (error) {
-    printStartupError(error);
-    process.exit(1);
-  }
-
-  try {
-    const app = await NestFactory.create(AppModule);
-    configureApp(app, env);
-    await app.listen(env.PORT);
-    Logger.log(`API ready at http://localhost:${env.PORT}/api`, 'Bootstrap');
+    const env = loadEnv();
+    const app = await NestFactory.create(AppModule.forRoot(env));
+    const configuredEnv = configureApp(app);
+    await app.listen(configuredEnv.PORT);
+    Logger.log(`API ready at http://localhost:${configuredEnv.PORT}/api`, 'Bootstrap');
   } catch (error) {
     printStartupError(error);
     process.exit(1);

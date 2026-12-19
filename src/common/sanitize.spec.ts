@@ -1,4 +1,4 @@
-import { sanitizeForLog } from './sanitize';
+import { sanitizeForLog, sanitizeTextForLog } from './sanitize';
 
 describe('sanitizeForLog', () => {
   it('redacts sensitive keys recursively while preserving safe values', () => {
@@ -53,5 +53,30 @@ describe('sanitizeForLog', () => {
     expect(sanitizeForLog('text')).toBe('text');
     expect(sanitizeForLog(123)).toBe(123);
     expect(sanitizeForLog(null)).toBeNull();
+  });
+});
+
+describe('sanitizeTextForLog', () => {
+  it('redacts secrets from stack-like text and connection strings', () => {
+    const raw = [
+      'Error: connection failed',
+      'password=super-secret token: abc123',
+      'Authorization: Bearer top-secret-token',
+      'Cookie: sid=session-secret',
+      'mysql://root:mysql-secret@127.0.0.1:3308/vn_game',
+    ].join('\n');
+
+    const sanitized = sanitizeTextForLog(raw);
+
+    expect(sanitized).not.toContain('super-secret');
+    expect(sanitized).not.toContain('abc123');
+    expect(sanitized).not.toContain('top-secret-token');
+    expect(sanitized).not.toContain('session-secret');
+    expect(sanitized).not.toContain('mysql-secret');
+    expect(sanitized).toContain('[REDACTED]');
+  });
+
+  it('truncates overly long text', () => {
+    expect(sanitizeTextForLog('x'.repeat(20), 10)).toHaveLength(10);
   });
 });

@@ -43,6 +43,33 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...baseEnv, CORS_ORIGIN: 'not-a-url' })).toThrow(EnvValidationError);
   });
 
+  it('rejects wildcard CORS_ORIGIN', () => {
+    expect(() => validateEnv({ ...baseEnv, CORS_ORIGIN: 'https://*.example.com' })).toThrow(
+      /CORS_ORIGIN: .*不能包含通配符/,
+    );
+  });
+
+  it('allows empty DB_PASSWORD only outside production', () => {
+    expect(validateEnv({ ...baseEnv, DB_PASSWORD: '' }).DB_PASSWORD).toBe('');
+  });
+
+  it('requires non-empty DB_PASSWORD in production', () => {
+    expect(() =>
+      validateEnv({ ...baseEnv, NODE_ENV: 'production', DB_PASSWORD: '' }),
+    ).toThrow(/DB_PASSWORD: 生产环境不能为空/);
+  });
+
+  it('accepts production configuration with password and non-wildcard CORS origin', () => {
+    const env = validateEnv({
+      ...baseEnv,
+      NODE_ENV: 'production',
+      DB_PASSWORD: 'strong-password',
+      CORS_ORIGIN: 'https://game.example.com',
+    });
+
+    expect(env.NODE_ENV).toBe('production');
+  });
+
   it('reports the missing or invalid field name clearly', () => {
     expect(() => validateEnv({ ...baseEnv, PORT: 'oops' })).toThrow(/PORT: 必须是 1-65535 的整数/);
   });

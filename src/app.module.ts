@@ -1,18 +1,17 @@
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { Module, type DynamicModule } from '@nestjs/common';
 import { HealthController } from './common/health/health.controller';
-import { validateEnv } from './config/env';
+import { AppConfigModule } from './config/app-config.module';
+import type { Env } from './config/env';
 
 @Module({
-  imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-      envFilePath: '.env',
-      validate: validateEnv,
-      cache: true,
-    }),
-  ],
   controllers: [HealthController],
   providers: [],
 })
-export class AppModule {}
+export class AppModule {
+  static forRoot(env: Env): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [AppConfigModule.forRoot(env)],
+    };
+  }
+}

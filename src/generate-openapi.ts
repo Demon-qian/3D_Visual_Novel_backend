@@ -3,14 +3,15 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { configureApp } from './configure-app';
 import { loadEnv } from './config/load-env';
 import { createOpenApiDocument, serializeOpenApiDocument } from './openapi/openapi';
 
 async function main(): Promise<void> {
   const checkOnly = process.argv.includes('--check');
-  loadEnv();
-  const app = await NestFactory.create(AppModule, { logger: false });
-  app.setGlobalPrefix('api');
+  const env = loadEnv();
+  const app = await NestFactory.create(AppModule.forRoot(env), { logger: false });
+  configureApp(app);
   const document = createOpenApiDocument(app);
   await app.close();
 
