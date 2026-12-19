@@ -42,7 +42,7 @@ npm run migration:generate -- src/database/migrations/<name>
 npm run migration:run:test   # 测试库 vn_game_test
 ```
 
-`DB_SYNCHRONIZE` 固定为 `false`，建表只能走 TypeORM migration。
+`DB_SYNCHRONIZE` 固定为 `false`，建表只能走 TypeORM migration。表结构、兼容规则与认证 env 设计基线见 `docs/数据库设计.md`。
 
 ## 本轮未实现（命令入口会明确失败，不冒充通过）
 
