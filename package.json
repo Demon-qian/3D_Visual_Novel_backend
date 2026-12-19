@@ -13,7 +13,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
     "clean": "node -e \"const fs=require('node:fs'); fs.rmSync('dist',{recursive:true,force:true}); for (const f of ['tsconfig.tsbuildinfo','tsconfig.build.tsbuildinfo']) fs.rmSync(f,{force:true});\"",
-    "build": "npm run clean && nest build",
+    "build": "npm run clean && nest build && node -e \"const fs=require('node:fs'); if (!fs.existsSync('dist/main.js')) { console.error('构建产物缺失：dist/main.js'); process.exit(1); }\"",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "jest --runInBand",
@@ -29,7 +29,7 @@
     "migration:show": "npm run typeorm -- migration:show",
     "migration:run:test": "typeorm-ts-node-commonjs -d src/database/test-data-source.ts migration:run",
     "schema:check": "ts-node src/database/schema-check.ts",
-    "verify": "npm run lint && npm run typecheck && npm run test && npm run build && npm run openapi:check",
+    "verify": "npm run lint && npm run typecheck && npm run test && npm run validate:story && npm run build && npm run openapi:check",
     "verify:local": "npm run verify && npm run schema:check"
   },
   "dependencies": {

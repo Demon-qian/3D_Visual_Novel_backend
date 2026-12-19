@@ -260,6 +260,17 @@ describe('story content validation', () => {
 
       expect(result.ok).toBe(true);
     });
+
+    it('accepts the same ID in different content namespaces (per-type uniqueness)', () => {
+      const content = validContent();
+      must(content.fragments[0]).id = 'loc_a';
+      findNode(content, 'node_gain').rewardFragmentId = 'loc_a';
+      findChoice(content, 'choice_entry_gain').id = 'node_entry';
+
+      const result = validateStoryPackageData(validManifest(), content);
+
+      expect(result.ok).toBe(true);
+    });
   });
 
   describe('manifest validation', () => {
@@ -360,6 +371,74 @@ describe('story content validation', () => {
 
       const issues = expectInvalid(validManifest(), content);
       expectIssue(issues, /不支持的布局 schemaVersion：2/);
+    });
+  });
+
+  describe('geometry schema v1', () => {
+    const createRawContent = (geometry: unknown): unknown => {
+      const base = validContent();
+      const layout = must(base.sceneLayouts[0]);
+      return {
+        ...base,
+        sceneLayouts: [
+          {
+            ...layout,
+            layout: {
+              ...layout.layout,
+              geometry,
+            },
+          },
+        ],
+      };
+    };
+
+    const bounds = {
+      minX: 0,
+      minY: 0,
+      minZ: 0,
+      maxX: 1,
+      maxY: 2,
+      maxZ: 1,
+    };
+    const validBuilding = { id: 'building_1', type: 'box', bounds };
+    const validCollider = { id: 'collider_1', type: 'box', bounds };
+
+    it('accepts valid v1 building and collider boxes', () => {
+      const geometry = {
+        buildings: [validBuilding],
+        colliders: [validCollider],
+      };
+
+      expect(
+        validateStoryPackageData(validManifest(), createRawContent(geometry)).ok,
+      ).toBe(true);
+    });
+
+    it('rejects unknown fields, missing required fields and invalid box values', () => {
+      const invalidGeometries: unknown[] = [
+        { buildings: [{ type: 'box', bounds }], colliders: [] },
+        { buildings: [{ id: 'building_1', bounds }], colliders: [] },
+        { buildings: [{ id: 'building_1', type: 'box' }], colliders: [] },
+        { buildings: [{ ...validBuilding, type: 'sphere' }], colliders: [] },
+        { buildings: [{ ...validBuilding, color: '#ffffff' }], colliders: [] },
+        {
+          buildings: [
+            { ...validBuilding, bounds: { ...bounds, minX: 1, maxX: 1 } },
+          ],
+          colliders: [],
+        },
+        { buildings: ['not-an-object'], colliders: [] },
+        { buildings: [], colliders: [{ id: 'collider_1', type: 'box' }] },
+        { buildings: [], colliders: [{ ...validCollider, extra: true }] },
+      ];
+
+      for (const geometry of invalidGeometries) {
+        const issues = expectInvalid(
+          validManifest(),
+          createRawContent(geometry),
+        );
+        expect(issues.length).toBeGreaterThan(0);
+      }
     });
   });
 
@@ -641,6 +720,15 @@ describe('story content validation', () => {
       findNode(content, 'node_gain').rewardFragmentId = null;
 
       expectIssue(expectInvalid(validManifest(), content), /碎片不可获得/);
+    });
+
+    it('rejects a true ending when the fragment is obtainable only on a branch that cannot reach the final node', () => {
+      const content = validContent();
+      // 碎片仍在 node_gain 分支可获得，但该分支结束场景（回漫游），不再通往 node_final。
+      findChoice(content, 'choice_gain_continue').nextNodeId = null;
+
+      const issues = expectInvalid(validManifest(), content);
+      expectIssue(issues, /没有可用入口选项|没有可用结局选项/);
     });
 
     it('rejects a true ending whose fragment condition cannot be satisfied', () => {

@@ -1,10 +1,7 @@
 import type { ZodError } from 'zod';
+import { manifestSchema, type StoryManifest } from './manifest';
 import {
-  manifestSchema,
-  SUPPORTED_LAYOUT_SCHEMA_VERSIONS,
-  type StoryManifest,
-} from './manifest';
-import {
+  getLayoutContentSchema,
   storyContentSchema,
   type PrerequisiteContent,
   type SceneLayoutContent,
@@ -22,11 +19,18 @@ export type StoryValidationResult =
   | { ok: true; manifest: StoryManifest; content: StoryContent }
   | { ok: false; issues: StoryValidationIssue[] };
 
-function formatZodIssues(error: ZodError): StoryValidationIssue[] {
-  return error.issues.map((issue) => ({
-    path: issue.path.map((segment) => String(segment)).join('.') || '(root)',
-    message: issue.message,
-  }));
+function formatZodIssues(
+  error: ZodError,
+  pathPrefix?: string,
+): StoryValidationIssue[] {
+  return error.issues.map((issue) => {
+    const relativePath = issue.path.map((segment) => String(segment)).join('.');
+    const fullPath = [pathPrefix, relativePath].filter(Boolean).join('.');
+    return {
+      path: fullPath || '(root)',
+      message: issue.message,
+    };
+  });
 }
 
 function prerequisiteSatisfied(
@@ -124,7 +128,7 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
       layoutVersionKeys.add(versionKey);
     }
 
-    if (!SUPPORTED_LAYOUT_SCHEMA_VERSIONS.includes(layout.schemaVersion)) {
+    if (getLayoutContentSchema(layout.schemaVersion) === undefined) {
       addIssue(
         `sceneLayouts.${layout.id}.schemaVersion`,
         `不支持的布局 schemaVersion：${layout.schemaVersion}`,
@@ -431,28 +435,95 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
     }
   }
 
-  // 碎片可获得性。
-  const obtainableFragmentIds = new Set<string>();
-  for (const node of content.storyNodes) {
+  // 按触发区入口做带碎片集合的可达状态传播（仅沿满足前置条件的选项前进）。
+  const knownFragmentIds = new Set(fragmentById.keys());
+  const possibleFragmentSetsByNode = new Map<string, Map<string, Set<string>>>();
+  const pathCollectedFragmentIds = new Set<string>();
+
+  const addNodeReward = (
+    fragments: ReadonlySet<string>,
+    node: StoryNodeContent,
+  ): Set<string> => {
+    const next = new Set(fragments);
     if (
-      node.nodeType === 'completed' ||
-      node.rewardFragmentId === null ||
-      !reachableNodeIds.has(node.id) ||
-      !fragmentById.has(node.rewardFragmentId)
+      node.nodeType !== 'completed' &&
+      node.rewardFragmentId !== null &&
+      knownFragmentIds.has(node.rewardFragmentId)
     ) {
+      next.add(node.rewardFragmentId);
+    }
+    return next;
+  };
+
+  const recordFragmentSet = (
+    nodeId: string,
+    fragments: Set<string>,
+  ): boolean => {
+    let states = possibleFragmentSetsByNode.get(nodeId);
+    if (!states) {
+      states = new Map<string, Set<string>>();
+      possibleFragmentSetsByNode.set(nodeId, states);
+    }
+    const key = [...fragments].sort().join(',');
+    if (states.has(key)) {
+      return false;
+    }
+    states.set(key, fragments);
+    for (const fragmentId of fragments) {
+      pathCollectedFragmentIds.add(fragmentId);
+    }
+    return true;
+  };
+
+  for (const root of validRoots) {
+    const rootNode = nodeById.get(root);
+    if (!rootNode || rootNode.nodeType !== 'story') {
       continue;
     }
-    obtainableFragmentIds.add(node.rewardFragmentId);
+    const initialFragments = addNodeReward(new Set<string>(), rootNode);
+    recordFragmentSet(rootNode.id, initialFragments);
+    const stateQueue: Array<{ nodeId: string; fragments: Set<string> }> = [
+      { nodeId: rootNode.id, fragments: initialFragments },
+    ];
+    while (stateQueue.length > 0) {
+      const current = stateQueue.pop();
+      if (!current) {
+        continue;
+      }
+      const node = nodeById.get(current.nodeId);
+      if (!node || node.nodeType !== 'story') {
+        continue;
+      }
+      const fragmentCount = current.fragments.size;
+      for (const choice of choicesByNode.get(node.id) ?? []) {
+        if (
+          choice.nextNodeId === null ||
+          !prerequisiteSatisfied(choice.prerequisite, fragmentCount)
+        ) {
+          continue;
+        }
+        const target = nodeById.get(choice.nextNodeId);
+        if (!target || target.nodeType === 'completed') {
+          continue;
+        }
+        const nextFragments = addNodeReward(current.fragments, target);
+        const inserted = recordFragmentSet(target.id, nextFragments);
+        if (inserted && target.nodeType === 'story') {
+          stateQueue.push({ nodeId: target.id, fragments: nextFragments });
+        }
+      }
+    }
   }
+
+  // 碎片可获得性以实际可达路径上出现过的碎片为准（避免仅结构可达但被前置条件挡住）。
   for (const fragment of content.fragments) {
-    if (!obtainableFragmentIds.has(fragment.id)) {
+    if (!pathCollectedFragmentIds.has(fragment.id)) {
       addIssue(
         `fragments.${fragment.id}`,
-        `碎片不可获得：${fragment.id} 没有由任何可达节点发放`,
+        `碎片不可获得：${fragment.id} 没有由任何实际可达路径发放`,
       );
     }
   }
-  const maxReachableFragmentCount = obtainableFragmentIds.size;
 
   // 结局规则。
   const endingNodes = content.storyNodes.filter((node) => node.nodeType === 'ending');
@@ -497,9 +568,18 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
   }
 
   for (const [nodeId, endingChoices] of endingChoicesByNode) {
+    const statesAtNode = possibleFragmentSetsByNode.get(nodeId);
+    if (!statesAtNode) {
+      continue;
+    }
+    const achievableCounts = [
+      ...new Set(
+        [...statesAtNode.values()].map((fragments) => fragments.size),
+      ),
+    ].sort((left, right) => left - right);
     let missingReported = false;
     let multipleReported = false;
-    for (let count = 0; count <= maxReachableFragmentCount; count += 1) {
+    for (const count of achievableCounts) {
       const availableChoices = endingChoices.filter((choice) =>
         prerequisiteSatisfied(choice.prerequisite, count),
       );
@@ -507,14 +587,14 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
         missingReported = true;
         addIssue(
           `storyNodes.${nodeId}`,
-          `最终节点在碎片数为 ${count} 时没有可用结局选项：${nodeId}`,
+          `最终节点在实际可达碎片数为 ${count} 时没有可用结局选项：${nodeId}`,
         );
       }
       if (availableChoices.length > 1 && !multipleReported) {
         multipleReported = true;
         addIssue(
           `storyNodes.${nodeId}`,
-          `最终节点结局选项不互斥：碎片数为 ${count} 时可用选项为 ${availableChoices
+          `最终节点结局选项不互斥：实际可达碎片数为 ${count} 时可用选项为 ${availableChoices
             .map((choice) => choice.id)
             .join(', ')}`,
         );
@@ -527,11 +607,12 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
 
   const conditionallyReachableEndingIds = new Set<string>();
   for (const info of endingChoiceTargets) {
-    if (!reachableNodeIds.has(info.sourceNodeId)) {
+    const statesAtNode = possibleFragmentSetsByNode.get(info.sourceNodeId);
+    if (!statesAtNode) {
       continue;
     }
-    for (let count = 0; count <= maxReachableFragmentCount; count += 1) {
-      if (prerequisiteSatisfied(info.choice.prerequisite, count)) {
+    for (const fragments of statesAtNode.values()) {
+      if (prerequisiteSatisfied(info.choice.prerequisite, fragments.size)) {
         conditionallyReachableEndingIds.add(info.endingNodeId);
         break;
       }
@@ -541,7 +622,7 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
     if (!conditionallyReachableEndingIds.has(endingNode.id)) {
       addIssue(
         `storyNodes.${endingNode.id}`,
-        `结局节点 ${endingNode.id} 在可达碎片数范围 0-${maxReachableFragmentCount} 内没有可用入口选项`,
+        `结局节点 ${endingNode.id} 在实际可达路径上没有可用入口选项`,
       );
     }
   }
@@ -567,7 +648,42 @@ export function validateStoryPackageData(
     return { ok: false, issues };
   }
 
-  const graphIssues = validateStoryGraph(contentResult.data);
+  const parsedLayouts: SceneLayoutContent[] = [];
+  const layoutIssues: StoryValidationIssue[] = [];
+  for (const layout of contentResult.data.sceneLayouts) {
+    const layoutSchema = getLayoutContentSchema(layout.schemaVersion);
+    if (!layoutSchema) {
+      layoutIssues.push({
+        path: `sceneLayouts.${layout.id}.schemaVersion`,
+        message: `不支持的布局 schemaVersion：${layout.schemaVersion}`,
+      });
+      continue;
+    }
+    const layoutResult = layoutSchema.safeParse(layout.layout);
+    if (!layoutResult.success) {
+      layoutIssues.push(
+        ...formatZodIssues(
+          layoutResult.error,
+          `sceneLayouts.${layout.id}.layout`,
+        ),
+      );
+      continue;
+    }
+    parsedLayouts.push({ ...layout, layout: layoutResult.data });
+  }
+  if (layoutIssues.length > 0) {
+    return { ok: false, issues: layoutIssues };
+  }
+
+  const content: StoryContent = {
+    locations: contentResult.data.locations,
+    fragments: contentResult.data.fragments,
+    sceneLayouts: parsedLayouts,
+    storyNodes: contentResult.data.storyNodes,
+    storyChoices: contentResult.data.storyChoices,
+  };
+
+  const graphIssues = validateStoryGraph(content);
   if (graphIssues.length > 0) {
     return { ok: false, issues: graphIssues };
   }
@@ -575,6 +691,6 @@ export function validateStoryPackageData(
   return {
     ok: true,
     manifest: manifestResult.data,
-    content: contentResult.data,
+    content,
   };
 }

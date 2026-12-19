@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 export const SUPPORTED_MANIFEST_SCHEMA_VERSIONS: readonly number[] = [1];
-export const SUPPORTED_LAYOUT_SCHEMA_VERSIONS: readonly number[] = [1];
 
 const SEMVER_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 

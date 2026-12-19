@@ -16,6 +16,10 @@ export const businessIdSchema = z
   .string()
   .regex(BUSINESS_ID_PATTERN, '业务 ID 必须匹配 ^[a-z0-9_]+$ 且长度 1-64');
 
+const geometryIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, '几何对象 ID 必须匹配 ^[A-Za-z0-9_-]{1,64}$');
+
 const finiteNumberSchema = z
   .number()
   .refine((value) => Number.isFinite(value), '必须是有限数字');
@@ -125,11 +129,23 @@ const boundsSchema = z
     }
   });
 
-const geometryEntrySchema = z.record(z.string(), z.unknown());
+const geometryBoxTypeSchema = z.literal('box');
 
-const geometrySchema = z.strictObject({
-  buildings: z.array(geometryEntrySchema),
-  colliders: z.array(geometryEntrySchema),
+const buildingSchemaV1 = z.strictObject({
+  id: geometryIdSchema,
+  type: geometryBoxTypeSchema,
+  bounds: boundsSchema,
+});
+
+const colliderSchemaV1 = z.strictObject({
+  id: geometryIdSchema,
+  type: geometryBoxTypeSchema,
+  bounds: boundsSchema,
+});
+
+const geometrySchemaV1 = z.strictObject({
+  buildings: z.array(buildingSchemaV1),
+  colliders: z.array(colliderSchemaV1),
 });
 
 const triggerZoneSchema = z.strictObject({
@@ -140,11 +156,27 @@ const triggerZoneSchema = z.strictObject({
   completedNodeId: businessIdSchema,
 });
 
-const layoutSchema = z.strictObject({
+export const layoutContentSchemaV1 = z.strictObject({
   spawn: spawnSchema,
-  geometry: geometrySchema,
+  geometry: geometrySchemaV1,
   triggerZones: z.array(triggerZoneSchema).min(1, '布局至少需要 1 个触发区'),
 });
+
+export type LayoutContent = z.infer<typeof layoutContentSchemaV1>;
+
+const layoutContentSchemas = new Map<number, z.ZodType<LayoutContent>>([
+  [1, layoutContentSchemaV1],
+]);
+
+export const SUPPORTED_LAYOUT_SCHEMA_VERSIONS: readonly number[] = [
+  ...layoutContentSchemas.keys(),
+];
+
+export function getLayoutContentSchema(
+  schemaVersion: number,
+): z.ZodType<LayoutContent> | undefined {
+  return layoutContentSchemas.get(schemaVersion);
+}
 
 export const sceneLayoutSchema = z
   .strictObject({
@@ -153,7 +185,7 @@ export const sceneLayoutSchema = z
     layoutVersion: z.number().int().min(1).max(UNSIGNED_INT_MAX),
     schemaVersion: z.number().int().min(1).max(UNSIGNED_INT_MAX),
     compatibleFromVersion: z.number().int().min(1).max(UNSIGNED_INT_MAX),
-    layout: layoutSchema,
+    layout: z.unknown(),
   })
   .superRefine((layout, ctx) => {
     if (layout.compatibleFromVersion > layout.layoutVersion) {
@@ -178,5 +210,15 @@ export type FragmentContent = z.infer<typeof fragmentSchema>;
 export type PrerequisiteContent = z.infer<typeof prerequisiteSchema>;
 export type StoryNodeContent = z.infer<typeof storyNodeSchema>;
 export type StoryChoiceContent = z.infer<typeof storyChoiceSchema>;
-export type SceneLayoutContent = z.infer<typeof sceneLayoutSchema>;
-export type StoryContent = z.infer<typeof storyContentSchema>;
+export type RawSceneLayoutContent = z.infer<typeof sceneLayoutSchema>;
+export type SceneLayoutContent = Omit<RawSceneLayoutContent, 'layout'> & {
+  layout: LayoutContent;
+};
+export type RawStoryContent = z.infer<typeof storyContentSchema>;
+export interface StoryContent {
+  locations: LocationContent[];
+  fragments: FragmentContent[];
+  sceneLayouts: SceneLayoutContent[];
+  storyNodes: StoryNodeContent[];
+  storyChoices: StoryChoiceContent[];
+}
