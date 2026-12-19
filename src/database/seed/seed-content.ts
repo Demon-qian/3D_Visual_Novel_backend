@@ -16,8 +16,13 @@ export interface ContentSeedSummary {
   storyChoices: number;
 }
 
+
 /**
- * 在调用方事务内按业务 ID 幂等 upsert 当前内容包。
+ * 在调用方事务内按业务 ID 幂等写入当前内容包。
+ * 使用 save()（按主键 SELECT 后 INSERT 或 UPDATE 非主键列），不用
+ * INSERT ... ON DUPLICATE KEY UPDATE——后者在二级唯一键（如 sortOrder）冲突时
+ * 会对历史行执行带主键赋值的 UPDATE，被外键 RESTRICT 挡下即报
+ * ER_ROW_IS_REFERENCED_2，未被挡下则会改写历史行主键。
  * 只写入当前内容包中的行；历史行(不在本次内容包内)不做更新或删除。
  */
 export async function seedContent(
@@ -28,7 +33,7 @@ export async function seedContent(
   const contentVersion = manifest.contentVersion;
 
   if (content.locations.length > 0) {
-    await manager.getRepository(LocationEntity).upsert(
+    await manager.getRepository(LocationEntity).save(
       content.locations.map((item) => ({
         id: item.id,
         name: item.name,
@@ -36,12 +41,11 @@ export async function seedContent(
         sortOrder: item.sortOrder,
         contentVersion,
       })),
-      ['id'],
     );
   }
 
   if (content.fragments.length > 0) {
-    await manager.getRepository(FragmentEntity).upsert(
+    await manager.getRepository(FragmentEntity).save(
       content.fragments.map((item) => ({
         id: item.id,
         name: item.name,
@@ -49,12 +53,11 @@ export async function seedContent(
         sortOrder: item.sortOrder,
         contentVersion,
       })),
-      ['id'],
     );
   }
 
   if (content.storyNodes.length > 0) {
-    await manager.getRepository(StoryNodeEntity).upsert(
+    await manager.getRepository(StoryNodeEntity).save(
       content.storyNodes.map((item) => ({
         id: item.id,
         locationId: item.locationId,
@@ -65,12 +68,11 @@ export async function seedContent(
         rewardFragmentId: item.rewardFragmentId,
         contentVersion,
       })),
-      ['id'],
     );
   }
 
   if (content.storyChoices.length > 0) {
-    await manager.getRepository(StoryChoiceEntity).upsert(
+    await manager.getRepository(StoryChoiceEntity).save(
       content.storyChoices.map((item) => ({
         id: item.id,
         nodeId: item.nodeId,
@@ -81,12 +83,11 @@ export async function seedContent(
           item.prerequisite === null ? null : { ...item.prerequisite },
         contentVersion,
       })),
-      ['id'],
     );
   }
 
   if (content.sceneLayouts.length > 0) {
-    await manager.getRepository(SceneLayoutEntity).upsert(
+    await manager.getRepository(SceneLayoutEntity).save(
       content.sceneLayouts.map((item) => ({
         id: item.id,
         locationId: item.locationId,
@@ -96,7 +97,6 @@ export async function seedContent(
         layoutJson: { ...item.layout },
         contentVersion,
       })),
-      ['id'],
     );
   }
 

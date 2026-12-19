@@ -2,7 +2,7 @@
   {
     "id": "choice_library_01_take",
     "nodeId": "node_library_01",
-    "text": "取下纸条",
+    "text": "凑近辨认海报上的铅笔字",
     "nextNodeId": "node_library_02",
     "sortOrder": 0,
     "prerequisite": null
@@ -10,7 +10,7 @@
   {
     "id": "choice_library_01_leave",
     "nodeId": "node_library_01",
-    "text": "只是看看",
+    "text": "先看一眼压在底下的便签",
     "nextNodeId": "node_library_final",
     "sortOrder": 1,
     "prerequisite": null
@@ -18,7 +18,7 @@
   {
     "id": "choice_library_02_continue",
     "nodeId": "node_library_02",
-    "text": "收起纸条",
+    "text": "揭开海报边缘的便签",
     "nextNodeId": "node_library_final",
     "sortOrder": 0,
     "prerequisite": null
@@ -26,25 +26,145 @@
   {
     "id": "choice_library_final_true",
     "nodeId": "node_library_final",
-    "text": "推开图书馆深处的门",
+    "text": "将收集到的碎片拼合，读出完整约定",
     "nextNodeId": "ending_library_true",
     "sortOrder": 0,
-    "prerequisite": {
-      "type": "fragment_count",
-      "op": "gte",
-      "value": 1
-    }
+    "prerequisite": { "type": "fragment_count", "op": "gte", "value": 4 }
   },
   {
     "id": "choice_library_final_normal",
     "nodeId": "node_library_final",
-    "text": "离开图书馆",
+    "text": "合上便签，把未竟的谜题留在原地",
     "nextNodeId": "ending_library_normal",
     "sortOrder": 1,
-    "prerequisite": {
-      "type": "fragment_count",
-      "op": "lt",
-      "value": 1
-    }
+    "prerequisite": { "type": "fragment_count", "op": "lt", "value": 4 }
+  },
+  {
+    "id": "choice_building_bb_01_read",
+    "nodeId": "node_building_bb_01",
+    "text": "拾起粉笔头，顺着划痕描一遍",
+    "nextNodeId": "node_building_bb_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_bb_02_next",
+    "nodeId": "node_building_bb_02",
+    "text": "把折角字条收进内袋",
+    "nextNodeId": "node_building_bb_03",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_bb_03_next",
+    "nodeId": "node_building_bb_03",
+    "text": "走到讲台前俯身查看",
+    "nextNodeId": "node_building_bb_04",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_bb_04_done",
+    "nodeId": "node_building_bb_04",
+    "text": "记下痕迹，离开黑板前",
+    "nextNodeId": null,
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_lk_01_pull",
+    "nodeId": "node_building_lk_01",
+    "text": "轻轻拉动变形的柜门",
+    "nextNodeId": "node_building_lk_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_lk_02_next",
+    "nodeId": "node_building_lk_02",
+    "text": "取下钥匙，凝视内侧课表",
+    "nextNodeId": "node_building_lk_03",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_lk_03_next",
+    "nodeId": "node_building_lk_03",
+    "text": "回应那句未尽的解释",
+    "nextNodeId": "node_building_lk_04",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_lk_04_done",
+    "nodeId": "node_building_lk_04",
+    "text": "关上柜门，结束探查",
+    "nextNodeId": null,
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_tk_01_open",
+    "nodeId": "node_rooftop_tk_01",
+    "text": "拿起贴着手写歌单的磁带盒",
+    "nextNodeId": "node_rooftop_tk_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_tk_02_next",
+    "nodeId": "node_rooftop_tk_02",
+    "text": "辨认水渍晕开的日期",
+    "nextNodeId": "node_rooftop_tk_03",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_tk_03_next",
+    "nodeId": "node_rooftop_tk_03",
+    "text": "妥善放回干燥的木箱中",
+    "nextNodeId": "node_rooftop_tk_04",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_tk_04_done",
+    "nodeId": "node_rooftop_tk_04",
+    "text": "转身走向围栏方向",
+    "nextNodeId": null,
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_fn_01_inspect",
+    "nodeId": "node_rooftop_fn_01",
+    "text": "小心地抽出卡在铁丝网里的底片",
+    "nextNodeId": "node_rooftop_fn_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_fn_02_next",
+    "nodeId": "node_rooftop_fn_02",
+    "text": "听见风里传来的低语",
+    "nextNodeId": "node_rooftop_fn_03",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_fn_03_next",
+    "nodeId": "node_rooftop_fn_03",
+    "text": "望向亮起路灯的操场",
+    "nextNodeId": "node_rooftop_fn_04",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_fn_04_done",
+    "nodeId": "node_rooftop_fn_04",
+    "text": "收好底片，完成天台漫游",
+    "nextNodeId": null,
+    "sortOrder": 0,
+    "prerequisite": null
   }
 ]

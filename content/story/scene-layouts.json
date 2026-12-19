@@ -1,8 +1,8 @@
 [
   {
-    "id": "layout_library_v1",
+    "id": "layout_library_v2",
     "locationId": "loc_library",
-    "layoutVersion": 1,
+    "layoutVersion": 2,
     "schemaVersion": 1,
     "compatibleFromVersion": 1,
     "layout": {
@@ -11,10 +11,64 @@
       "triggerZones": [
         {
           "id": "zone_library_notice",
-          "bounds": { "minX": -1, "minY": 0, "minZ": -1, "maxX": 1, "maxY": 2, "maxZ": 1 },
+          "bounds": { "minX": -2, "minY": 0, "minZ": 6, "maxX": 2, "maxY": 2, "maxZ": 10 },
           "prompt": "查看公告栏",
           "entryNodeId": "node_library_01",
           "completedNodeId": "node_library_done"
+        }
+      ]
+    }
+  },
+  {
+    "id": "layout_loc_old_building_v1",
+    "locationId": "loc_old_building",
+    "layoutVersion": 1,
+    "schemaVersion": 1,
+    "compatibleFromVersion": 1,
+    "layout": {
+      "spawn": { "x": 0, "y": 0, "z": 0, "yaw": 0 },
+      "geometry": { "buildings": [], "colliders": [] },
+      "triggerZones": [
+        {
+          "id": "zone_building_blackboard",
+          "bounds": { "minX": -2, "minY": 0, "minZ": 6, "maxX": 2, "maxY": 2, "maxZ": 10 },
+          "prompt": "走近黑板",
+          "entryNodeId": "node_building_bb_01",
+          "completedNodeId": "node_building_bb_done"
+        },
+        {
+          "id": "zone_building_lockers",
+          "bounds": { "minX": 6, "minY": 0, "minZ": 14, "maxX": 10, "maxY": 2, "maxZ": 18 },
+          "prompt": "检查储物柜",
+          "entryNodeId": "node_building_lk_01",
+          "completedNodeId": "node_building_lk_done"
+        }
+      ]
+    }
+  },
+  {
+    "id": "layout_loc_rooftop_v1",
+    "locationId": "loc_rooftop",
+    "layoutVersion": 1,
+    "schemaVersion": 1,
+    "compatibleFromVersion": 1,
+    "layout": {
+      "spawn": { "x": 0, "y": 0, "z": 0, "yaw": 0 },
+      "geometry": { "buildings": [], "colliders": [] },
+      "triggerZones": [
+        {
+          "id": "zone_rooftop_tank",
+          "bounds": { "minX": -2, "minY": 0, "minZ": 8, "maxX": 2, "maxY": 2, "maxZ": 12 },
+          "prompt": "翻看水箱旁的纸箱",
+          "entryNodeId": "node_rooftop_tk_01",
+          "completedNodeId": "node_rooftop_tk_done"
+        },
+        {
+          "id": "zone_rooftop_fence",
+          "bounds": { "minX": 4, "minY": 0, "minZ": 20, "maxX": 8, "maxY": 2, "maxZ": 24 },
+          "prompt": "望向围栏缝隙",
+          "entryNodeId": "node_rooftop_fn_01",
+          "completedNodeId": "node_rooftop_fn_done"
         }
       ]
     }

@@ -208,6 +208,52 @@
         ]
       }
     },
+    "/api/locations": {
+      "get": {
+        "description": "按 sortOrder 升序返回全部地点，供大厅/漫游层做地点切换。",
+        "operationId": "LocationController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LocationDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "数据完整性错误（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "获取地点列表",
+        "tags": [
+          "locations"
+        ]
+      }
+    },
     "/api/playthroughs/new": {
       "post": {
         "description": "在 sortOrder 最小地点创建 active playthrough（version=1）并写入初始 checkpoint。",

@@ -77,6 +77,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - `GET /api/health` 为 liveness；`GET /api/health/ready` 检查 `DataSource.isInitialized` 并执行 `SELECT 1`，失败返回 503 `SERVICE_UNAVAILABLE`。
 - 认证：`POST /api/auth/login`（bcrypt 校验、不存在用户也执行固定 dummy bcrypt、进程内限流预占/失败退避、cost 低于配置时重哈希）、`GET /api/auth/session`、`POST /api/auth/logout`（需 CSRF）。会话使用 HttpOnly + Secure + SameSite 的 HMAC 签名无状态 Cookie（`SESSION_SECRET_PREVIOUS` 支持轮换验签），同时签发非 HttpOnly 的 CSRF Cookie，写请求通过 `X-CSRF-Token` 双提交校验；`/api/auth/**` 响应带 `Cache-Control: no-store`，5xx 对外统一“服务器内部错误”。
 - 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 从 DTO `playthroughId` / 路径参数校验归属，Service 再二次校验；ended 存档返回 422 `INVALID_STATE`，无任何 playthrough 才返回 404；进度接口按会话用户校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
+- 地点列表：`GET /api/locations`（需登录）按 `sortOrder` 升序返回全部地点，供大厅/漫游层做地点切换。
 - 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复；事实源与 checkpoint 在同一 REPEATABLE READ 只读事务读取）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。三个写 DTO 均显式携带 `playthroughId`，Service 按该 ID 行锁推进，`request_hash` 也纳入 `playthroughId`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；三个写事务在修改前统一校验 checkpoint 兼容性/一致性/布局兼容；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`），同 user + 同 playthroughId + 同键 + 同 body 才重放；playthroughId 不同或 body 不同返回 409 `IDEMPOTENCY_CONFLICT`，唯一键/死锁有限重试。
 - 领域边界：`auth` 会话与归属；`location` 只读地点/布局并做布局兼容判断；`story` 只读内容并暴露可见节点/选项（前置条件单点实现）；`playthrough` 为进度唯一事实源，负责事务/乐观锁/幂等/碎片/快照编排；`save` 只读写 checkpoint 与快照构造/一致性校验。
 
@@ -87,7 +88,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - `manifest.json`：`schemaVersion`、`contentVersion`、`compatibleFromVersion`（兼容范围唯一来源）
 - `locations.json`、`fragments.json`、`scene-layouts.json`、`story-nodes.json`、`story-choices.json`
 
-当前为阶段一最小垂直切片内容（1 地点、1 布局、1 触发区、1 碎片、双结局），后续扩展为 3 地点约 30 节点。
+当前内容为 v2.0.0：3 地点（图书馆 / 旧教学楼 / 天台）、3 布局、5 触发区、5 碎片、26 节点、21 选项、双结局（真结局需集齐 ≥4 个碎片）。图书馆布局升级为 `layout_library_v2`（layoutVersion=2、compatibleFromVersion=1，触发区移至出生点前方 6–10 米），旧 `layout_library_v1` 行由 seed 保留为历史行，供旧存档继续使用。
 
 ```bash
 npm run validate:story                   # 校验 content/story
@@ -109,7 +110,8 @@ npm run seed -- --test
 - 在单个 MySQL 事务内执行：先做内容兼容守卫，再导入内容与演示账号；任何失败整体回滚。
 - 内容兼容守卫：读取旧 `save_snapshot`（`location_id`/`layout_version`/`current_node_id`/`ending_node_id` 及 `content_version`）与 `playthrough_choice_log`（`node_id`/`next_node_id`）引用；引用内容不在当前内容包且历史行 `content_version` 超出 `manifest.compatibleFromVersion ~ contentVersion` 兼容范围（或不存在）时拒绝 seed，避免旧存档继续游戏拿到不完整内容。
 - 布局版本漂移守卫：库中已存在同业务 ID 且同 `layout_version` 的布局行，而当前内容包的 `schema_version`/`compatible_from_version`/`layout_json` 内容发生变化（规范化 JSON 比较，键序无关）时拒绝 seed，要求提升 `layoutVersion` 并使用新的布局 ID；防止旧存档/旧日志记录的 `layout_version` 被错误地当作新布局继续使用。
-- 按稳定业务 ID 幂等 upsert 5 张内容表；只在当前内容包中的行写入 `content_version = manifest.contentVersion`，保留的历史行不覆盖 `content_version`、不删除。
+- 历史唯一键守卫：不在当前内容包中的历史地点/碎片占用 `sort_order`，或历史选项占用 `(node_id, sort_order)`，与当前内容包冲突时拒绝 seed（三张内容表均有对应唯一键），避免 INSERT 以数据库唯一键错误失败。
+- 按稳定业务 ID 幂等写入 5 张内容表（`save()`：按主键 SELECT 后 INSERT 或仅更新非主键列；不使用 `INSERT ... ON DUPLICATE KEY UPDATE`，避免二级唯一键冲突时对历史行执行带主键赋值的 UPDATE）；只在当前内容包中的行写入 `content_version = manifest.contentVersion`，保留的历史行不覆盖 `content_version`、不删除。
 - 演示账号：用户名 `demo_player`，密码只从 `SEED_DEMO_PASSWORD` 读取（`.env.example` 提供开发默认示例 `VnDemo@2026`，仅课程演示，不是任何个人真实账号或复用密码）；数据库只保存 bcryptjs 生成的 `$2b$` 哈希（`PASSWORD_HASH_ROUNDS`，默认 12），不存明文；已存在时不重复创建、不覆盖已有密码哈希。
 - 安全边界：默认只在 development/test 启用演示账号 seed（`SEED_DEMO_ACCOUNT` 未设置或为 `true`）；production 下 `SEED_DEMO_ACCOUNT=true` 会在环境变量校验阶段报错要求关闭，`SEED_DEMO_ACCOUNT=false`/留空时 seed 跳过演示账号（输出 `demoUser=skipped`）；显式传 `seedDemoAccount: true` 也会被拒绝。
 - 历史行与内容版本规则以 `docs/数据库设计.md` 第 6 节为准。
@@ -122,13 +124,14 @@ npm run test:integration
 
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
-- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion` 时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
+- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion`、历史行占用唯一键时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、跨地点收集碎片达成真结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
 - CI：`.github/workflows/ci.yml` 的 `integration` job 使用 `mysql:8.0` service 映射端口 `3308`，顺序为 `npm ci` → `cp .env.example .env` → `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
 
 ## 已完成状态与后续阶段
 
-- 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫（同 id 同 `layout_version` 内容变化即拒绝）。
-- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI，浏览器实机跑通“登录—新游戏—进入地点—触发—选择—自动存档—刷新恢复—真结局”；前端图鉴与三地点正式内容未开始。
-- 后续阶段：大厅进度/图鉴、三地点约 30 节点正式剧情与布局几何、阶段四认证安全加固与旧存档兼容迁移。
+- 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫与历史唯一键守卫，写入改为按主键 `save()`。
+- 内容状态：`content/story` 已扩展至 v2.0.0（3 地点、5 触发区、5 碎片、26 节点、21 选项、双结局），图书馆升级 `layout_library_v2`；布局几何（建筑/碰撞体）仍为空，真机碰撞验收待几何落地。
+- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，浏览器实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；前端图鉴未开始。
+- 后续阶段：大厅进度/图鉴、布局几何与真机碰撞验收、阶段四认证安全加固与旧存档兼容迁移。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

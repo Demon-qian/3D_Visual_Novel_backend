@@ -1,8 +1,32 @@
 [
   {
     "id": "frag_library_notice",
-    "name": "公告栏里的旧纸条",
-    "description": "夹在海报后面的纸条，上面的字迹已经有些模糊。",
+    "name": "褪色社团海报",
+    "description": "边缘被胶带反复修补的招新海报，角落留着一行铅笔字。",
     "sortOrder": 1
+  },
+  {
+    "id": "frag_chalk_note",
+    "name": "半块粉笔与字条",
+    "description": "夹在讲义里的折角纸条，写着某个夏夜的集合时间。",
+    "sortOrder": 2
+  },
+  {
+    "id": "frag_locker_key",
+    "name": "生锈的储物柜钥匙",
+    "description": "钥匙圈上挂着褪色塑料牌，编号正好对应三楼最末排。",
+    "sortOrder": 3
+  },
+  {
+    "id": "frag_rooftop_tape",
+    "name": "磨损的磁带盒",
+    "description": "外壳贴着手写歌单，磁带轴上还缠着几厘米透明胶。",
+    "sortOrder": 4
+  },
+  {
+    "id": "frag_fence_photo",
+    "name": "泛黄的合影底片",
+    "description": "逆光拍下的天台剪影，少了一位原本站在中间的人。",
+    "sortOrder": 5
   }
 ]

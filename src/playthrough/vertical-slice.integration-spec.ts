@@ -191,6 +191,56 @@ describe('vertical slice (real MySQL)', () => {
     expect(proceed.body).toMatchObject({ visibleNode: { id: 'node_library_final' } });
   }
 
+  async function playTriggerChain(
+    auth: AuthContext,
+    options: {
+      locationId?: string;
+      zoneId: string;
+      entryNodeId: string;
+      choices: string[];
+      startVersion: number;
+      keyPrefix: string;
+      endsInDialogue?: boolean;
+    },
+  ): Promise<number> {
+    let version = options.startVersion;
+    if (options.locationId) {
+      const entered = await authenticatedPost(
+        '/api/playthroughs/enter-location',
+        auth,
+      ).send({ locationId: options.locationId, expectedVersion: version });
+      expect(entered.status).toBe(200);
+      version += 1;
+    }
+    const triggered: request.Response = await authenticatedPost(
+      `/api/triggers/${options.zoneId}/interact`,
+      auth,
+    ).send({ expectedVersion: version });
+    expect(triggered.status).toBe(200);
+    expect(triggered.body).toMatchObject({ currentNodeId: options.entryNodeId });
+    version += 1;
+    let currentNodeId: string | null = options.entryNodeId;
+    for (const [index, choiceId] of options.choices.entries()) {
+      const chosen: request.Response = await authenticatedPost(
+        '/api/playthroughs/current/choices',
+        auth,
+      ).send({
+        nodeId: currentNodeId as string,
+        choiceId,
+        expectedVersion: version,
+        idempotencyKey: `${options.keyPrefix}_${index}`,
+      });
+      expect(chosen.status).toBe(200);
+      version += 1;
+      currentNodeId =
+        (chosen.body as { currentNodeId: string | null }).currentNodeId ?? null;
+    }
+    if (options.endsInDialogue !== false) {
+      expect(currentNodeId).toBeNull();
+    }
+    return version;
+  }
+
   it('runs login -> new -> enter-location -> trigger -> choice -> auto-save -> replay -> refresh recovery', async () => {
     const auth = await login();
     const session = await request(server)
@@ -201,6 +251,17 @@ describe('vertical slice (real MySQL)', () => {
       authenticated: true,
       user: { username: 'demo_player' },
     });
+
+    const unauthorizedLocations = await request(server).get('/api/locations');
+    expect(unauthorizedLocations.status).toBe(401);
+
+    const locations = await request(server)
+      .get('/api/locations')
+      .set('Cookie', auth.cookieHeader);
+    expect(locations.status).toBe(200);
+    expect(
+      (locations.body as { id: string }[]).map((item) => item.id),
+    ).toEqual(['loc_library', 'loc_old_building', 'loc_rooftop']);
 
     const created = await authenticatedPost('/api/playthroughs/new', auth);
     expect(created.status).toBe(201);
@@ -311,17 +372,17 @@ describe('vertical slice (real MySQL)', () => {
     expect(snapshots[2]).toMatchObject({
       version: 3,
       schemaVersion: 1,
-      contentVersion: '1.0.0',
+      contentVersion: '2.0.0',
       status: 'active',
       locationId: 'loc_library',
-      layoutVersion: 1,
+      layoutVersion: 2,
       currentNodeId: 'node_library_02',
       endingNodeId: null,
     });
     expect(snapshots[2]?.snapshotJson).toMatchObject({
       status: 'active',
       locationId: 'loc_library',
-      layoutVersion: 1,
+      layoutVersion: 2,
       currentNodeId: 'node_library_02',
       endingNodeId: null,
       consumedNodeIds: ['node_library_01'],
@@ -375,44 +436,103 @@ describe('vertical slice (real MySQL)', () => {
     ).toEqual(['frag_library_notice']);
   });
 
-  it('reaches the true ending and restores ended state from the fact source', async () => {
-    const { auth } = await reachEntryNode();
-    const take = await authenticatedPost(
-      '/api/playthroughs/current/choices',
-      auth,
-    ).send({
-      nodeId: 'node_library_01',
-      choiceId: 'choice_library_01_take',
-      expectedVersion: 2,
-      idempotencyKey: 'slice_true_0001',
+  it('reaches the true ending after collecting fragments across locations', async () => {
+    const { auth } = await createRoaming();
+
+    // 旧教学楼：黑板 + 储物柜（2 个碎片）
+    let version = await playTriggerChain(auth, {
+      locationId: 'loc_old_building',
+      zoneId: 'zone_building_blackboard',
+      entryNodeId: 'node_building_bb_01',
+      choices: [
+        'choice_building_bb_01_read',
+        'choice_building_bb_02_next',
+        'choice_building_bb_03_next',
+        'choice_building_bb_04_done',
+      ],
+      startVersion: 1,
+      keyPrefix: 'slice_true_bb',
     });
-    expect(take.status).toBe(200);
-    const proceed = await authenticatedPost(
-      '/api/playthroughs/current/choices',
-      auth,
-    ).send({
-      nodeId: 'node_library_02',
-      choiceId: 'choice_library_02_continue',
-      expectedVersion: 3,
-      idempotencyKey: 'slice_true_0002',
+    version = await playTriggerChain(auth, {
+      zoneId: 'zone_building_lockers',
+      entryNodeId: 'node_building_lk_01',
+      choices: [
+        'choice_building_lk_01_pull',
+        'choice_building_lk_02_next',
+        'choice_building_lk_03_next',
+        'choice_building_lk_04_done',
+      ],
+      startVersion: version,
+      keyPrefix: 'slice_true_lk',
     });
-    expect(proceed.status).toBe(200);
-    expect(proceed.body).toMatchObject({
-      version: 4,
-      visibleNode: { id: 'node_library_final' },
+
+    // 天台：水箱 + 围栏（2 个碎片）
+    version = await playTriggerChain(auth, {
+      locationId: 'loc_rooftop',
+      zoneId: 'zone_rooftop_tank',
+      entryNodeId: 'node_rooftop_tk_01',
+      choices: [
+        'choice_rooftop_tk_01_open',
+        'choice_rooftop_tk_02_next',
+        'choice_rooftop_tk_03_next',
+        'choice_rooftop_tk_04_done',
+      ],
+      startVersion: version,
+      keyPrefix: 'slice_true_tk',
     });
+    version = await playTriggerChain(auth, {
+      zoneId: 'zone_rooftop_fence',
+      entryNodeId: 'node_rooftop_fn_01',
+      choices: [
+        'choice_rooftop_fn_01_inspect',
+        'choice_rooftop_fn_02_next',
+        'choice_rooftop_fn_03_next',
+        'choice_rooftop_fn_04_done',
+      ],
+      startVersion: version,
+      keyPrefix: 'slice_true_fn',
+    });
+
+    // 回到图书馆：collect 第 5 个碎片（4 个来自其他地点）后进入 final，gte 4 可用
+    version = await playTriggerChain(auth, {
+      locationId: 'loc_library',
+      zoneId: 'zone_library_notice',
+      entryNodeId: 'node_library_01',
+      choices: ['choice_library_01_take', 'choice_library_02_continue'],
+      startVersion: version,
+      keyPrefix: 'slice_true_lib',
+      endsInDialogue: false,
+    });
+
+    const beforeEnding = await request(server)
+      .get('/api/playthroughs/current')
+      .set('Cookie', auth.cookieHeader);
+    expect(beforeEnding.status).toBe(200);
+    const state = (
+      beforeEnding.body as {
+        playthrough: {
+          version: number;
+          visibleNode: { id: string } | null;
+          fragments: { id: string }[];
+        };
+      }
+    ).playthrough;
+    expect(state.visibleNode?.id).toBe('node_library_final');
+    expect(state.version).toBe(version);
+    expect(state.fragments).toHaveLength(5);
+
     const ending = await authenticatedPost(
       '/api/playthroughs/current/choices',
       auth,
     ).send({
       nodeId: 'node_library_final',
       choiceId: 'choice_library_final_true',
-      expectedVersion: 4,
-      idempotencyKey: 'slice_true_0003',
+      expectedVersion: version,
+      idempotencyKey: 'slice_true_final',
     });
     expect(ending.status).toBe(200);
     expect(ending.body).toMatchObject({
-      version: 5,
+      version: version + 1,
       status: 'ended',
       endingNodeId: 'ending_library_true',
       endingType: 'true',
@@ -426,8 +546,8 @@ describe('vertical slice (real MySQL)', () => {
     ).send({
       nodeId: 'node_library_final',
       choiceId: 'choice_library_final_true',
-      expectedVersion: 4,
-      idempotencyKey: 'slice_true_0003',
+      expectedVersion: version,
+      idempotencyKey: 'slice_true_final',
     });
     expect(retry.status).toBe(200);
     expect(retry.body).toEqual(ending.body);
@@ -440,7 +560,7 @@ describe('vertical slice (real MySQL)', () => {
       hasActivePlaythrough: false,
       playthrough: {
         status: 'ended',
-        version: 5,
+        version: version + 1,
         endingNodeId: 'ending_library_true',
         endingType: 'true',
         visibleNode: { id: 'ending_library_true' },
@@ -555,7 +675,7 @@ describe('vertical slice (real MySQL)', () => {
       auth,
     ).send({
       nodeId: 'node_library_final',
-      choiceId: 'choice_library_final_true',
+      choiceId: 'choice_library_final_normal',
       expectedVersion: 4,
       idempotencyKey: 'cross_playthrough_key_0001',
     });
@@ -571,7 +691,7 @@ describe('vertical slice (real MySQL)', () => {
       auth,
     ).send({
       nodeId: 'node_library_final',
-      choiceId: 'choice_library_final_true',
+      choiceId: 'choice_library_final_normal',
       expectedVersion: 4,
       idempotencyKey: 'cross_playthrough_key_0001',
     });
@@ -585,7 +705,7 @@ describe('vertical slice (real MySQL)', () => {
       firstPlaythroughId,
     ).send({
       nodeId: 'node_library_final',
-      choiceId: 'choice_library_final_true',
+      choiceId: 'choice_library_final_normal',
       expectedVersion: 4,
       idempotencyKey: 'cross_playthrough_key_0001',
     });
@@ -614,7 +734,7 @@ describe('vertical slice (real MySQL)', () => {
     await advanceToFinalNode(auth);
     const body = {
       nodeId: 'node_library_final',
-      choiceId: 'choice_library_final_true',
+      choiceId: 'choice_library_final_normal',
       expectedVersion: 4,
       idempotencyKey: 'same_key_ending_0001',
     };
@@ -714,28 +834,25 @@ describe('vertical slice (real MySQL)', () => {
         state: 'roaming',
         status: 409,
         code: 'LAYOUT_INCOMPATIBLE',
-        mutate: async (playthroughId) => {
+        mutate: async () => {
+          // 当前布局为 layout_library_v2（layoutVersion=2）；插入一个
+          // compatibleFromVersion=3 的 v3 布局使其成为“当前布局”后，
+          // 存档的 layoutVersion=2 不在兼容范围内，触发 LAYOUT_INCOMPATIBLE。
           const layoutRepository = dataSource.getRepository(SceneLayoutEntity);
           const current = await layoutRepository.findOneByOrFail({
-            id: 'layout_library_v1',
+            id: 'layout_library_v2',
           });
           await layoutRepository.save(
             layoutRepository.create({
-              id: 'layout_library_v2',
+              id: 'layout_library_v3',
               locationId: 'loc_library',
-              layoutVersion: 2,
+              layoutVersion: 3,
               schemaVersion: 1,
-              compatibleFromVersion: 2,
+              compatibleFromVersion: 3,
               layoutJson: current.layoutJson,
-              contentVersion: '1.0.0',
+              contentVersion: '2.0.0',
             }),
           );
-          const snapshotRepository = dataSource.getRepository(SaveSnapshotEntity);
-          const snapshot = await snapshotRepository.findOneByOrFail({
-            playthroughId,
-            version: 1,
-          });
-          await snapshotRepository.update({ id: snapshot.id }, { layoutVersion: 1 });
         },
       },
       {

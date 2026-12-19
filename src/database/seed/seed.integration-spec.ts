@@ -89,12 +89,12 @@ describe('content and demo user seed (real MySQL)', () => {
       seedDemoAccount: true,
     });
     expect(first.content).toEqual({
-      contentVersion: '1.0.0',
-      locations: 1,
-      fragments: 1,
-      sceneLayouts: 1,
-      storyNodes: 6,
-      storyChoices: 5,
+      contentVersion: '2.0.0',
+      locations: 3,
+      fragments: 5,
+      sceneLayouts: 3,
+      storyNodes: 26,
+      storyChoices: 21,
     });
     expect(first.demoUser).toEqual({
       username: DEMO_ACCOUNT.username,
@@ -108,13 +108,13 @@ describe('content and demo user seed (real MySQL)', () => {
     expect(location).toMatchObject({
       name: '图书馆',
       sortOrder: 1,
-      contentVersion: '1.0.0',
+      contentVersion: '2.0.0',
     });
 
     const layout = await dataSource
       .getRepository(SceneLayoutEntity)
-      .findOneByOrFail({ id: 'layout_library_v1' });
-    expect(layout.contentVersion).toBe('1.0.0');
+      .findOneByOrFail({ id: 'layout_library_v2' });
+    expect(layout.contentVersion).toBe('2.0.0');
     expect(layout.layoutJson).toEqual(
       must(expectedContent.sceneLayouts[0]).layout,
     );
@@ -125,14 +125,14 @@ describe('content and demo user seed (real MySQL)', () => {
     expect(choice.prerequisiteJson).toEqual({
       type: 'fragment_count',
       op: 'gte',
-      value: 1,
+      value: 4,
     });
 
-    expect(await locationRepository.count()).toBe(1);
-    expect(await dataSource.getRepository(FragmentEntity).count()).toBe(1);
-    expect(await dataSource.getRepository(SceneLayoutEntity).count()).toBe(1);
-    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(6);
-    expect(await dataSource.getRepository(StoryChoiceEntity).count()).toBe(5);
+    expect(await locationRepository.count()).toBe(3);
+    expect(await dataSource.getRepository(FragmentEntity).count()).toBe(5);
+    expect(await dataSource.getRepository(SceneLayoutEntity).count()).toBe(3);
+    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(26);
+    expect(await dataSource.getRepository(StoryChoiceEntity).count()).toBe(21);
 
     const userRepository = dataSource.getRepository(UserEntity);
     expect(await userRepository.count()).toBe(1);
@@ -161,8 +161,8 @@ describe('content and demo user seed (real MySQL)', () => {
       created: false,
     });
     expect(await userRepository.count()).toBe(1);
-    expect(await locationRepository.count()).toBe(1);
-    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(6);
+    expect(await locationRepository.count()).toBe(3);
+    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(26);
   });
 
   it('skips demo account when disabled and refuses it in production', async () => {
@@ -172,7 +172,7 @@ describe('content and demo user seed (real MySQL)', () => {
     });
     expect(skipped.demoUser).toBeNull();
     expect(await dataSource.getRepository(UserEntity).count()).toBe(0);
-    expect(await dataSource.getRepository(LocationEntity).count()).toBe(1);
+    expect(await dataSource.getRepository(LocationEntity).count()).toBe(3);
 
     await resetBusinessTables(dataSource, env);
     const productionEnv: Env = {
@@ -185,7 +185,7 @@ describe('content and demo user seed (real MySQL)', () => {
     });
     expect(productionSummary.demoUser).toBeNull();
     expect(await dataSource.getRepository(UserEntity).count()).toBe(0);
-    expect(await dataSource.getRepository(LocationEntity).count()).toBe(1);
+    expect(await dataSource.getRepository(LocationEntity).count()).toBe(3);
 
     await expect(
       seedDatabase(productionEnv, {
@@ -212,7 +212,7 @@ describe('content and demo user seed (real MySQL)', () => {
         id: 'loc_legacy',
         name: '历史地点',
         description: null,
-        sortOrder: 2,
+        sortOrder: 20,
         contentVersion: '0.9.0',
       },
     ]);
@@ -235,7 +235,7 @@ describe('content and demo user seed (real MySQL)', () => {
       id: 'loc_library',
     });
     expect(currentLocation.name).toBe('图书馆');
-    expect(currentLocation.contentVersion).toBe('1.0.0');
+    expect(currentLocation.contentVersion).toBe('2.0.0');
 
     const legacyLocation = await locationRepository.findOneByOrFail({
       id: 'loc_legacy',
@@ -348,7 +348,7 @@ describe('content and demo user seed (real MySQL)', () => {
       if (!firstLayout || !firstZone) {
         throw new Error('scene-layouts.json 缺少触发区');
       }
-      firstZone.bounds.maxX = 2;
+      firstZone.bounds.maxX = 5;
       writeFileSync(layoutFile, JSON.stringify(layouts), 'utf8');
 
       await expect(
@@ -361,7 +361,7 @@ describe('content and demo user seed (real MySQL)', () => {
 
       const stored = await dataSource
         .getRepository(SceneLayoutEntity)
-        .findOneByOrFail({ id: 'layout_library_v1' });
+        .findOneByOrFail({ id: 'layout_library_v2' });
       expect(stored.layoutJson).toEqual(expected.layout);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });

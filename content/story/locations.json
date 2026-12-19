@@ -2,7 +2,19 @@
   {
     "id": "loc_library",
     "name": "图书馆",
-    "description": "校园里的旧图书馆，公告栏上还留着褪色的社团海报。",
+    "description": "午后尘埃在木质书架间缓慢下沉，公告栏上的旧海报边缘卷起。",
     "sortOrder": 1
+  },
+  {
+    "id": "loc_old_building",
+    "name": "旧教学楼",
+    "description": "走廊尽头的铁门半掩着，黑板上残留着几年前未擦净的粉笔字。",
+    "sortOrder": 2
+  },
+  {
+    "id": "loc_rooftop",
+    "name": "天台",
+    "description": "晚风掠过围栏与生锈的水箱，远处的操场灯牌像一颗迟疑的星。",
+    "sortOrder": 3
   }
 ]

@@ -5,7 +5,7 @@
     "nodeType": "story",
     "endingType": null,
     "speaker": null,
-    "text": "公告栏上贴着一张褪色的社团招新海报，边角似乎夹着什么。",
+    "text": "软木板上钉着一张褪色的社团海报，油墨在潮气里晕开，只有角落的铅笔字还勉强能辨认。",
     "rewardFragmentId": null
   },
   {
@@ -13,8 +13,8 @@
     "locationId": "loc_library",
     "nodeType": "story",
     "endingType": null,
-    "speaker": null,
-    "text": "你小心地取下夹在海报后面的旧纸条，上面写着一行模糊的字。",
+    "speaker": "林晚",
+    "text": "你记得那年夏天吗？我们把最后一期刊物夹在了公告栏背面。",
     "rewardFragmentId": "frag_library_notice"
   },
   {
@@ -23,7 +23,7 @@
     "nodeType": "story",
     "endingType": null,
     "speaker": null,
-    "text": "图书馆的灯光暗了下来。手里的线索，或许能推开那扇门。",
+    "text": "海报下压着一张折成四方的便签，像是在等某个集齐了所有线索的人来掀开。",
     "rewardFragmentId": null
   },
   {
@@ -32,7 +32,7 @@
     "nodeType": "ending",
     "endingType": "true",
     "speaker": null,
-    "text": "带着纸条上的线索，你推开了图书馆深处的门。（真结局）",
+    "text": "拼齐的字迹连成完整的地址与约定时分。图书馆的钟声停在黄昏，你终于听见了当年没来得及说出的告别。",
     "rewardFragmentId": null
   },
   {
@@ -41,7 +41,7 @@
     "nodeType": "ending",
     "endingType": "normal",
     "speaker": null,
-    "text": "夜色渐深，你带着未解开的疑问离开了图书馆。（普通结局）",
+    "text": "残缺的线索在暮色里失去轮廓，你把海报重新按回原处，带着未解的疑问走出阅览室。",
     "rewardFragmentId": null
   },
   {
@@ -50,7 +50,187 @@
     "nodeType": "completed",
     "endingType": null,
     "speaker": null,
-    "text": "公告栏已经查看过了，没有新的发现。",
+    "text": "公告栏前的回忆已经归档，褪色海报在日光灯下安静地待着。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_bb_01",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "黑板槽里躺着半截短粉笔，擦痕中央留着一道像倒计时一样的竖线。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_bb_02",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": "陈默",
+    "text": "如果那天没有提前交卷，我们是不是还能赶上末班电车？",
+    "rewardFragmentId": "frag_chalk_note"
+  },
+  {
+    "id": "node_building_bb_03",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "窗外梧桐叶刮过玻璃，粉笔灰在光柱里打着旋落回地面。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_bb_04",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "你拂去讲桌边缘的积灰，发现下面刻着极浅的圆规痕迹。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_bb_done",
+    "locationId": "loc_old_building",
+    "nodeType": "completed",
+    "endingType": null,
+    "speaker": null,
+    "text": "黑板上的旧痕已被完整记录，教室里只剩风扇停转后的余响。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_lk_01",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "一排铁皮柜门微微变形，其中一格的缝隙里卡着半截金属环。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_lk_02",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "柜门内侧贴着一张褪色的课表，晚自习那一栏被红笔圈了又划掉。",
+    "rewardFragmentId": "frag_locker_key"
+  },
+  {
+    "id": "node_building_lk_03",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": "林晚",
+    "text": "钥匙一直都在，只是没人敢在傍晚再推开这扇门。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_lk_04",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "你轻轻合上柜门，铁皮发出一声闷响，像在替某段往事落锁。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_lk_done",
+    "locationId": "loc_old_building",
+    "nodeType": "completed",
+    "endingType": null,
+    "speaker": null,
+    "text": "储物柜的线索已经收齐，走廊尽头依旧安静。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_tk_01",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "水箱底座旁塞着一个受潮的纸箱，里面躺着几盘没有封套的磁带。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_tk_02",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": "陈默",
+    "text": "A面录的是雨声，B面是我们试着写完却没唱出来的副歌。",
+    "rewardFragmentId": "frag_rooftop_tape"
+  },
+  {
+    "id": "node_rooftop_tk_03",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "磁带壳上的字迹被水渍晕成蓝灰色，却还能认出日期。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_tk_04",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "你把磁带放回干燥的角落，风从铁皮缝隙里灌进来。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_tk_done",
+    "locationId": "loc_rooftop",
+    "nodeType": "completed",
+    "endingType": null,
+    "speaker": null,
+    "text": "水箱旁的磁带记忆已经唤醒，天台的风声渐渐平缓。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_fn_01",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "铁丝网的破口处夹着一角相纸，边缘已经卷成硬壳。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_fn_02",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "对着夕阳举起底片，三道身影并排站在围栏边，中间留着半步空隙。",
+    "rewardFragmentId": "frag_fence_photo"
+  },
+  {
+    "id": "node_rooftop_fn_03",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": "林晚",
+    "text": "那张照片本来应该有四个人，快门按下的前一秒你转身去捡掉落的笔。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_fn_04",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "远处的操场亮起一排路灯，你收回目光，确认了这一刻的重量。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_fn_done",
+    "locationId": "loc_rooftop",
+    "nodeType": "completed",
+    "endingType": null,
+    "speaker": null,
+    "text": "围栏边的底片回忆已经留存，城市灯火在脚下铺开。",
     "rewardFragmentId": null
   }
 ]

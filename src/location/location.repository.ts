@@ -23,6 +23,13 @@ export class LocationRepository {
     return repo.findOneBy({ id });
   }
 
+  list(manager?: EntityManager): Promise<LocationEntity[]> {
+    const repo = manager
+      ? manager.getRepository(LocationEntity)
+      : this.locations;
+    return repo.find({ order: { sortOrder: 'ASC' } });
+  }
+
   async findFirst(manager?: EntityManager): Promise<LocationEntity | null> {
     const repo = manager
       ? manager.getRepository(LocationEntity)

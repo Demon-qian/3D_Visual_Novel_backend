@@ -10,6 +10,8 @@ import type {
 } from '../../story/content/story-schema';
 import { LocationEntity } from '../../location/entities/location.entity';
 import { SceneLayoutEntity } from '../../location/entities/scene-layout.entity';
+import { FragmentEntity } from '../../story/entities/fragment.entity';
+import { StoryChoiceEntity } from '../../story/entities/story-choice.entity';
 import { StoryNodeEntity } from '../../story/entities/story-node.entity';
 import { SaveSnapshotEntity } from '../../save/entities/save-snapshot.entity';
 import { PlaythroughChoiceLogEntity } from '../../playthrough/entities/playthrough-choice-log.entity';
@@ -48,6 +50,55 @@ function canonicalJson(value: unknown): string {
     (key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`,
   );
   return `{${entries.join(',')}}`;
+}
+
+/**
+ * 历史行（不在当前内容包中）占用唯一键时会挡住当前内容包的写入
+ * （location.sort_order、fragment.sort_order、story_choice(node_id, sort_order) 唯一），
+ * 必须在 seed 前显式拒绝，而不是让 INSERT 以数据库唯一键错误失败。
+ */
+export function findHistoryUniqueKeyConflicts(
+  existingLocations: readonly LocationEntity[],
+  existingFragments: readonly FragmentEntity[],
+  existingChoices: readonly StoryChoiceEntity[],
+  content: StoryContent,
+): string[] {
+  const issues: string[] = [];
+
+  const currentLocationIds = new Set(content.locations.map((item) => item.id));
+  const locationSortOrders = new Set(content.locations.map((item) => item.sortOrder));
+  for (const row of existingLocations) {
+    if (!currentLocationIds.has(row.id) && locationSortOrders.has(row.sortOrder)) {
+      issues.push(
+        `历史地点 ${row.id}（sortOrder=${row.sortOrder}）占用排序，与当前内容包冲突；请调整当前内容包 sortOrder 或清理该历史行`,
+      );
+    }
+  }
+
+  const currentFragmentIds = new Set(content.fragments.map((item) => item.id));
+  const fragmentSortOrders = new Set(content.fragments.map((item) => item.sortOrder));
+  for (const row of existingFragments) {
+    if (!currentFragmentIds.has(row.id) && fragmentSortOrders.has(row.sortOrder)) {
+      issues.push(
+        `历史碎片 ${row.id}（sortOrder=${row.sortOrder}）占用排序，与当前内容包冲突；请调整当前内容包 sortOrder 或清理该历史行`,
+      );
+    }
+  }
+
+  const currentChoiceIds = new Set(content.storyChoices.map((item) => item.id));
+  const choiceKeys = new Set(
+    content.storyChoices.map((item) => `${item.nodeId}#${item.sortOrder}`),
+  );
+  for (const row of existingChoices) {
+    const key = `${row.nodeId}#${row.sortOrder}`;
+    if (!currentChoiceIds.has(row.id) && choiceKeys.has(key)) {
+      issues.push(
+        `历史选项 ${row.id}（nodeId=${row.nodeId}, sortOrder=${row.sortOrder}）占用选项排序，与当前内容包冲突；请调整当前内容包 sortOrder 或清理该历史行`,
+      );
+    }
+  }
+
+  return issues;
 }
 
 /**
@@ -115,6 +166,10 @@ export async function assertSeedCompatibleWithStoredReferences(
   const existingLocations = await manager.getRepository(LocationEntity).find();
   const existingLayouts = await manager.getRepository(SceneLayoutEntity).find();
   const existingNodes = await manager.getRepository(StoryNodeEntity).find();
+  const existingFragments = await manager.getRepository(FragmentEntity).find();
+  const existingChoices = await manager
+    .getRepository(StoryChoiceEntity)
+    .find();
   const existingLocationVersions = new Map(
     existingLocations.map((row) => [row.id, row.contentVersion] as const),
   );
@@ -130,6 +185,14 @@ export async function assertSeedCompatibleWithStoredReferences(
 
   issues.push(
     ...findLayoutVersionConflicts(existingLayouts, content.sceneLayouts),
+  );
+  issues.push(
+    ...findHistoryUniqueKeyConflicts(
+      existingLocations,
+      existingFragments,
+      existingChoices,
+      content,
+    ),
   );
 
   const snapshots = await manager.getRepository(SaveSnapshotEntity).find();

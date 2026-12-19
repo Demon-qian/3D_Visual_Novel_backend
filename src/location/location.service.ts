@@ -41,6 +41,13 @@ export class LocationService {
     return this.compose(location, layout);
   }
 
+  async listLocations(manager?: EntityManager): Promise<LocationView[]> {
+    const locations = await this.repository.list(manager);
+    return locations.map((location) =>
+      LayoutDtoFactory.toLocationView(location),
+    );
+  }
+
   async getLocationWithCurrentLayout(
     locationId: string,
     manager?: EntityManager,
