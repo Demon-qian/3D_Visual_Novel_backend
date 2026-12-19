@@ -21,6 +21,7 @@ npm run start:prod    # 运行构建产物
 npm run lint
 npm run typecheck
 npm run test
+npm run validate:story  # 校验 content/story 的 manifest、JSON schema 与剧情图（不依赖 MySQL）
 npm run schema:check  # 校验实体与当前库 schema 一致（需先启动本机 MySQL）
 npm run verify        # lint + typecheck + test + build + openapi:check（不依赖 MySQL）
 npm run verify:local  # verify + schema:check（本地完整验证，CI 暂不接数据库）
@@ -49,9 +50,24 @@ npm run migration:run:test   # 测试库 vn_game_test
 
 迁移后运行 `npm run schema:check`，实体与数据库 schema 有漂移时会非零退出；该命令与 `verify:local` 需要本机 MySQL 已启动，不加入不依赖数据库的 `verify`/CI。
 
+## 剧情内容与校验
+
+内容包位于 `content/story/`：
+
+- `manifest.json`：`schemaVersion`、`contentVersion`、`compatibleFromVersion`（兼容范围唯一来源）
+- `locations.json`、`fragments.json`、`scene-layouts.json`、`story-nodes.json`、`story-choices.json`
+
+当前为阶段一最小垂直切片内容（1 地点、1 布局、1 触发区、1 碎片、双结局），后续扩展为 3 地点约 30 节点。
+
+```bash
+npm run validate:story                   # 校验 content/story
+npm run validate:story -- <内容目录>      # 校验指定目录
+```
+
+校验使用 zod schema 检查 manifest 与 JSON 结构，再执行剧情图校验（业务 ID、引用完整、触发区入口 1:1 且不作为选项目标、多入口可达 `story` 节点集合两两不相交、DAG、可达性、碎片可获得、双结局与最终选项互斥等）；失败时逐项列出问题并以非零退出。seed、`validate:story`、测试共用同一套 schema/校验器。
+
 ## 本轮未实现（命令入口会明确失败，不冒充通过）
 
-- `npm run test:integration`：真实 MySQL 集成测试
-- `npm run validate:story`：剧情图校验
+- `npm run test:integration`：真实 MySQL 集成测试（仍为占位，待覆盖数据库级约束与 seed/兼容性用例后接入）
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

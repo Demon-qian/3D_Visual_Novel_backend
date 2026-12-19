@@ -1,0 +1,50 @@
+[
+  {
+    "id": "choice_library_01_take",
+    "nodeId": "node_library_01",
+    "text": "取下纸条",
+    "nextNodeId": "node_library_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_library_01_leave",
+    "nodeId": "node_library_01",
+    "text": "只是看看",
+    "nextNodeId": "node_library_final",
+    "sortOrder": 1,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_library_02_continue",
+    "nodeId": "node_library_02",
+    "text": "收起纸条",
+    "nextNodeId": "node_library_final",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_library_final_true",
+    "nodeId": "node_library_final",
+    "text": "推开图书馆深处的门",
+    "nextNodeId": "ending_library_true",
+    "sortOrder": 0,
+    "prerequisite": {
+      "type": "fragment_count",
+      "op": "gte",
+      "value": 1
+    }
+  },
+  {
+    "id": "choice_library_final_normal",
+    "nodeId": "node_library_final",
+    "text": "离开图书馆",
+    "nextNodeId": "ending_library_normal",
+    "sortOrder": 1,
+    "prerequisite": {
+      "type": "fragment_count",
+      "op": "lt",
+      "value": 1
+    }
+  }
+]

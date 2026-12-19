@@ -19,7 +19,7 @@
     "test": "jest --runInBand",
     "test:watch": "jest --watch",
     "test:integration": "node scripts/pending-check.mjs integration",
-    "validate:story": "node scripts/pending-check.mjs story",
+    "validate:story": "ts-node src/story/validate-story.ts",
     "openapi:generate": "ts-node src/generate-openapi.ts",
     "openapi:check": "ts-node src/generate-openapi.ts --check",
     "typeorm": "typeorm-ts-node-commonjs -d src/database/data-source.ts",

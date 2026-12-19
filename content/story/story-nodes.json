@@ -1,0 +1,56 @@
+[
+  {
+    "id": "node_library_01",
+    "locationId": "loc_library",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "公告栏上贴着一张褪色的社团招新海报，边角似乎夹着什么。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_library_02",
+    "locationId": "loc_library",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "你小心地取下夹在海报后面的旧纸条，上面写着一行模糊的字。",
+    "rewardFragmentId": "frag_library_notice"
+  },
+  {
+    "id": "node_library_final",
+    "locationId": "loc_library",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "图书馆的灯光暗了下来。手里的线索，或许能推开那扇门。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "ending_library_true",
+    "locationId": "loc_library",
+    "nodeType": "ending",
+    "endingType": "true",
+    "speaker": null,
+    "text": "带着纸条上的线索，你推开了图书馆深处的门。（真结局）",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "ending_library_normal",
+    "locationId": "loc_library",
+    "nodeType": "ending",
+    "endingType": "normal",
+    "speaker": null,
+    "text": "夜色渐深，你带着未解开的疑问离开了图书馆。（普通结局）",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_library_done",
+    "locationId": "loc_library",
+    "nodeType": "completed",
+    "endingType": null,
+    "speaker": null,
+    "text": "公告栏已经查看过了，没有新的发现。",
+    "rewardFragmentId": null
+  }
+]
