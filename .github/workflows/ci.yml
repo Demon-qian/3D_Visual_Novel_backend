@@ -79,10 +79,26 @@ jobs:
         run: npm ci
 
       - name: Prepare local environment file
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s/^DB_HOST=.*/DB_HOST=${DB_HOST}/" .env
+          sed -i "s/^DB_PORT=.*/DB_PORT=${DB_PORT}/" .env
+          sed -i "s/^DB_USERNAME=.*/DB_USERNAME=${DB_USERNAME}/" .env
+          sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=${DB_PASSWORD}/" .env
+          sed -i "s/^DB_DATABASE=.*/DB_DATABASE=${DB_DATABASE}/" .env
+          sed -i "s/^DB_TEST_DATABASE=.*/DB_TEST_DATABASE=${DB_TEST_DATABASE}/" .env
 
       - name: Run test database migrations
-        run: npm run migration:run:test
+        run: |
+          set +e
+          npm run migration:run:test 2>&1 | tee /tmp/migration.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            tail -n 30 /tmp/migration.log | while IFS= read -r line; do
+              echo "::error title=Migration failed::$line"
+            done
+            exit "$status"
+          fi
 
       - name: Run real MySQL integration tests
         run: npm run test:integration
