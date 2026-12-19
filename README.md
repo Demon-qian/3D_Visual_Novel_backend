@@ -8,7 +8,8 @@
 - 本地开发：`cp .env.example .env`，按需填写数据库配置；真实 `.env` 不提交
 - 专用 MySQL 8.0.45 实例（端口 3308，库 `vn_game` / `vn_game_test`，数据目录 `/mnt/d/MySQL/vn-instance`）
   - 启停：`bash /mnt/d/MySQL/vn-instance/vn-mysql.sh start|stop|restart|status`
-  - 健康检查、单元测试、`validate:story`、`build` 与 `verify` 不依赖 MySQL 启动；数据库迁移、`schema:check`、seed 与集成测试需要先启动该实例
+  - 单元测试、`validate:story`、`build` 与 `verify` 不依赖 MySQL 启动；服务启动时会建立运行时 TypeORM 连接，数据库迁移、`schema:check`、seed 与集成测试需要先启动该实例
+- 认证与 Cookie env（`docs/数据库设计.md` 3.11）：`SESSION_SECRET`（必填，≥ 32 位；生产环境禁止占位值）、`SESSION_SECRET_PREVIOUS`（逗号分隔旧密钥，每个 ≥ 32 位）、`SESSION_TTL_SECONDS`（300–2592000，默认 `604800`）、`COOKIE_SECURE`（默认 `true`，生产必须 `true`；本地 http 调试可显式设 `false`）、`COOKIE_SAMESITE`（`Strict`/`Lax`/`None`，默认 `Lax`；`None` 必须 `COOKIE_SECURE=true`）、`CSRF_COOKIE_NAME`（默认 `vn_csrf`，不得与会话 Cookie 名 `vn_session` 相同）；当前只完成 env 校验，认证行为尚未实现
 - `PASSWORD_HASH_ROUNDS`：bcrypt cost，整数 10–14，默认 `12`（见 `.env.example`）
 - `SEED_DEMO_ACCOUNT` / `SEED_DEMO_PASSWORD`：演示账号 seed 开关与密码；默认只在 development/test 启用，密码只从 env 读取（`.env.example` 仅提供开发默认示例 `VnDemo@2026`）
 - `ALLOW_TEST_DB_TRUNCATE`：集成测试清表护栏开关，默认 `false`；仅当测试库名不以 `_test` 结尾时才允许显式设为 `true`
@@ -63,6 +64,11 @@ npm run migration:show
 
 MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_password` 且未启用 TLS，`buildDataSourceOptions` 的 `extra.allowPublicKeyRetrieval` 设为 `true` 以允许 mysql2 获取服务器 RSA 公钥；该设置仅面向本地/CI 隔离实例，生产或公网数据库应改用 TLS 或配置可信的 `serverPublicKey`。
 
+## 运行时 TypeORM 接入
+
+- `AppModule` 通过 `TypeOrmModule.forRootAsync` 注入 `APP_ENV` 并复用 `buildDataSourceOptions`（`entities=ENTITIES`、`synchronize=false`、`migrationsRun=false`），服务启动时建立 MySQL 连接。
+- `npm run verify`（含单测、e2e、`validate:story`、构建、`openapi:check`）不依赖 MySQL：e2e 用 stub 替换 `DataSource`，OpenAPI 生成使用 Nest `preview` 模式不实例化 provider；`verify:local`、migration、seed 与集成测试仍需本机 MySQL。
+
 ## 剧情内容与校验
 
 内容包位于 `content/story/`：
@@ -109,8 +115,8 @@ npm run test:integration
 
 ## 后续阶段（尚未开始）
 
-- 运行时 `TypeOrmModule` 接入（`migrationsRun=false`、`entities=ENTITIES`）
-- 认证（Cookie + CSRF + 登录/登出）与业务 Controller/Service/Repository 分层
-- 垂直切片接口与前端联调
+- 最小认证与用户归属（Cookie + CSRF + 登录/登出/会话与归属校验）
+- 业务 Controller/Service/Repository 分层、垂直切片接口与前端联调
+- 业务级真实 MySQL 集成测试（事务回滚、归属、版本冲突、幂等与并发）
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+export const SESSION_COOKIE_NAME = 'vn_session';
+export const DEFAULT_CSRF_COOKIE_NAME = 'vn_csrf';
+const SESSION_SECRET_MIN_LENGTH = 32;
+const PLACEHOLDER_SECRET_PATTERN =
+  /change[-_]?me|replace|placeholder|example|dev[-_]?only|development[-_]?only|test[-_]?only|insecure/i;
+
 const portSchema = z
   .string()
   .trim()
@@ -20,6 +26,55 @@ const passwordHashRoundsSchema = z
       .max(14, '必须在 10-14 之间'),
   )
   .default(12);
+
+const sessionTtlSecondsSchema = z
+  .string()
+  .trim()
+  .regex(/^\d+$/, '必须是 300-2592000 的整数')
+  .transform((value) => Number(value))
+  .pipe(
+    z
+      .number()
+      .int()
+      .min(300, '必须在 300-2592000 之间')
+      .max(2592000, '必须在 300-2592000 之间'),
+  )
+  .default(604800);
+
+const sessionSecretSchema = z
+  .string({ error: '不能为空' })
+  .trim()
+  .min(SESSION_SECRET_MIN_LENGTH, '长度至少 32 位');
+
+const previousSecretsSchema = z
+  .string()
+  .transform((value) =>
+    value
+      .split(',')
+      .map((secret) => secret.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.string().min(SESSION_SECRET_MIN_LENGTH, '每个旧密钥长度至少 32 位')))
+  .default([]);
+
+const cookieSecureSchema = z
+  .enum(['true', 'false'], { error: '必须为 true 或 false' })
+  .transform((value) => value === 'true')
+  .default(true);
+
+const cookieSameSiteSchema = z
+  .enum(['Strict', 'Lax', 'None'], { error: '必须为 Strict、Lax 或 None' })
+  .default('Lax');
+
+const csrfCookieNameSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]+$/, '只能包含字母、数字、下划线和连字符')
+  .refine(
+    (value) => value !== SESSION_COOKIE_NAME,
+    `不能与会话 Cookie 名 ${SESSION_COOKIE_NAME} 相同`,
+  )
+  .default(DEFAULT_CSRF_COOKIE_NAME);
 
 export const envSchema = z
   .object({
@@ -48,6 +103,12 @@ export const envSchema = z
     DB_SYNCHRONIZE: z.literal('false', {
       error: '必须为 false，建表一律走 TypeORM migration',
     }),
+    SESSION_SECRET: sessionSecretSchema,
+    SESSION_SECRET_PREVIOUS: previousSecretsSchema,
+    SESSION_TTL_SECONDS: sessionTtlSecondsSchema,
+    COOKIE_SECURE: cookieSecureSchema,
+    COOKIE_SAMESITE: cookieSameSiteSchema,
+    CSRF_COOKIE_NAME: csrfCookieNameSchema,
     PASSWORD_HASH_ROUNDS: passwordHashRoundsSchema,
     SEED_DEMO_ACCOUNT: z.enum(['true', 'false']).optional(),
     SEED_DEMO_PASSWORD: z.string().trim().min(8, '至少 8 位').optional(),
@@ -66,6 +127,38 @@ export const envSchema = z
         code: 'custom',
         path: ['SEED_DEMO_ACCOUNT'],
         message: '生产环境禁止启用演示账号 seed（必须为 false 或留空）',
+      });
+    }
+    if (env.NODE_ENV === 'production' && !env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SECURE'],
+        message: '生产环境必须为 true',
+      });
+    }
+    if (env.COOKIE_SAMESITE === 'None' && !env.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_SAMESITE'],
+        message: 'SameSite=None 时必须同时设置 COOKIE_SECURE=true',
+      });
+    }
+    if (env.NODE_ENV === 'production') {
+      if (PLACEHOLDER_SECRET_PATTERN.test(env.SESSION_SECRET)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SESSION_SECRET'],
+          message: '生产环境禁止使用占位值',
+        });
+      }
+      env.SESSION_SECRET_PREVIOUS.forEach((secret, index) => {
+        if (PLACEHOLDER_SECRET_PATTERN.test(secret)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['SESSION_SECRET_PREVIOUS', index],
+            message: '生产环境禁止使用占位值',
+          });
+        }
       });
     }
   });

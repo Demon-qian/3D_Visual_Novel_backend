@@ -10,7 +10,11 @@ import { createOpenApiDocument, serializeOpenApiDocument } from './openapi/opena
 async function main(): Promise<void> {
   const checkOnly = process.argv.includes('--check');
   const env = loadEnv();
-  const app = await NestFactory.create(AppModule.forRoot(env), { logger: false });
+  // preview 模式只扫描控制器元数据，不实例化 provider，OpenAPI 检查不依赖 MySQL 连接。
+  const app = await NestFactory.create(AppModule.forRoot(env), {
+    logger: false,
+    preview: true,
+  });
   configureApp(app);
   const document = createOpenApiDocument(app);
   await app.close();

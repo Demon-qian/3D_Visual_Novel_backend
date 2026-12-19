@@ -12,6 +12,7 @@ const baseRaw = {
   DB_DATABASE: 'vn_game',
   DB_TEST_DATABASE: 'vn_game_test',
   DB_SYNCHRONIZE: 'false',
+  SESSION_SECRET: 'sQ7vP2mX9cR4tL8wN3yB6hK1zF5jD0aE',
 };
 
 describe('assertSafeTestDatabase', () => {

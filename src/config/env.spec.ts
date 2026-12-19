@@ -11,6 +11,7 @@ const baseEnv: Record<string, string> = {
   DB_DATABASE: 'vn_game',
   DB_TEST_DATABASE: 'vn_game_test',
   DB_SYNCHRONIZE: 'false',
+  SESSION_SECRET: 'sQ7vP2mX9cR4tL8wN3yB6hK1zF5jD0aE',
 };
 
 describe('validateEnv', () => {
@@ -21,6 +22,12 @@ describe('validateEnv', () => {
     expect(env.DB_PORT).toBe(3308);
     expect(env.DB_SYNCHRONIZE).toBe('false');
     expect(env.NODE_ENV).toBe('development');
+    expect(env.SESSION_SECRET).toBe(baseEnv.SESSION_SECRET);
+    expect(env.SESSION_SECRET_PREVIOUS).toEqual([]);
+    expect(env.SESSION_TTL_SECONDS).toBe(604800);
+    expect(env.COOKIE_SECURE).toBe(true);
+    expect(env.COOKIE_SAMESITE).toBe('Lax');
+    expect(env.CSRF_COOKIE_NAME).toBe('vn_csrf');
   });
 
   it('defaults NODE_ENV to development', () => {
@@ -135,6 +142,118 @@ describe('validateEnv', () => {
     );
     expect(() => validateEnv({ ...baseEnv, ALLOW_TEST_DB_TRUNCATE: 'yes' })).toThrow(
       /ALLOW_TEST_DB_TRUNCATE/,
+    );
+  });
+
+  it('requires SESSION_SECRET with at least 32 characters', () => {
+    const withoutSecret = { ...baseEnv };
+    delete withoutSecret.SESSION_SECRET;
+
+    expect(() => validateEnv(withoutSecret)).toThrow(/SESSION_SECRET/);
+    expect(() => validateEnv({ ...baseEnv, SESSION_SECRET: 'x'.repeat(31) })).toThrow(
+      /SESSION_SECRET: 长度至少 32 位/,
+    );
+    expect(validateEnv({ ...baseEnv, SESSION_SECRET: 'x'.repeat(32) }).SESSION_SECRET).toBe(
+      'x'.repeat(32),
+    );
+  });
+
+  it('allows placeholder SESSION_SECRET outside production but rejects it in production', () => {
+    const placeholder = 'replace-with-at-least-32-characters-random-secret';
+
+    expect(validateEnv({ ...baseEnv, SESSION_SECRET: placeholder }).SESSION_SECRET).toBe(
+      placeholder,
+    );
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        NODE_ENV: 'production',
+        DB_PASSWORD: 'strong-password',
+        SESSION_SECRET: placeholder,
+      }),
+    ).toThrow(/SESSION_SECRET: 生产环境禁止使用占位值/);
+  });
+
+  it('parses SESSION_SECRET_PREVIOUS and validates each old secret', () => {
+    const first = 'a'.repeat(32);
+    const second = 'b'.repeat(32);
+
+    expect(
+      validateEnv({ ...baseEnv, SESSION_SECRET_PREVIOUS: `${first}, ${second}` })
+        .SESSION_SECRET_PREVIOUS,
+    ).toEqual([first, second]);
+    expect(validateEnv({ ...baseEnv, SESSION_SECRET_PREVIOUS: '  ' }).SESSION_SECRET_PREVIOUS).toEqual(
+      [],
+    );
+    expect(() =>
+      validateEnv({ ...baseEnv, SESSION_SECRET_PREVIOUS: `${first},short` }),
+    ).toThrow(/SESSION_SECRET_PREVIOUS.*旧密钥长度至少 32 位/);
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        NODE_ENV: 'production',
+        DB_PASSWORD: 'strong-password',
+        SESSION_SECRET_PREVIOUS: 'replace-with-at-least-32-characters-random-secret',
+      }),
+    ).toThrow(/SESSION_SECRET_PREVIOUS.*生产环境禁止使用占位值/);
+  });
+
+  it('defaults and validates SESSION_TTL_SECONDS within 300-2592000', () => {
+    expect(validateEnv({ ...baseEnv, SESSION_TTL_SECONDS: '300' }).SESSION_TTL_SECONDS).toBe(300);
+    expect(validateEnv({ ...baseEnv, SESSION_TTL_SECONDS: '2592000' }).SESSION_TTL_SECONDS).toBe(
+      2592000,
+    );
+    expect(() => validateEnv({ ...baseEnv, SESSION_TTL_SECONDS: '299' })).toThrow(
+      /SESSION_TTL_SECONDS: 必须在 300-2592000 之间/,
+    );
+    expect(() => validateEnv({ ...baseEnv, SESSION_TTL_SECONDS: '2592001' })).toThrow(
+      /SESSION_TTL_SECONDS/,
+    );
+    expect(() => validateEnv({ ...baseEnv, SESSION_TTL_SECONDS: '12.5' })).toThrow(
+      /SESSION_TTL_SECONDS/,
+    );
+    expect(() => validateEnv({ ...baseEnv, SESSION_TTL_SECONDS: '' })).toThrow(
+      /SESSION_TTL_SECONDS/,
+    );
+  });
+
+  it('parses COOKIE_SECURE and defaults it to true', () => {
+    expect(validateEnv({ ...baseEnv, COOKIE_SECURE: 'false' }).COOKIE_SECURE).toBe(false);
+    expect(validateEnv({ ...baseEnv, COOKIE_SECURE: 'true' }).COOKIE_SECURE).toBe(true);
+    expect(() => validateEnv({ ...baseEnv, COOKIE_SECURE: 'yes' })).toThrow(/COOKIE_SECURE/);
+  });
+
+  it('enforces COOKIE_SECURE in production and the SameSite=None rule', () => {
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        NODE_ENV: 'production',
+        DB_PASSWORD: 'strong-password',
+        COOKIE_SECURE: 'false',
+      }),
+    ).toThrow(/COOKIE_SECURE: 生产环境必须为 true/);
+    expect(() =>
+      validateEnv({ ...baseEnv, COOKIE_SECURE: 'false', COOKIE_SAMESITE: 'None' }),
+    ).toThrow(/COOKIE_SAMESITE: SameSite=None 时必须同时设置 COOKIE_SECURE=true/);
+    expect(
+      validateEnv({ ...baseEnv, COOKIE_SECURE: 'true', COOKIE_SAMESITE: 'None' }).COOKIE_SAMESITE,
+    ).toBe('None');
+    expect(
+      validateEnv({ ...baseEnv, COOKIE_SECURE: 'false', COOKIE_SAMESITE: 'Strict' }).COOKIE_SECURE,
+    ).toBe(false);
+    expect(() => validateEnv({ ...baseEnv, COOKIE_SAMESITE: 'lax' })).toThrow(/COOKIE_SAMESITE/);
+  });
+
+  it('validates CSRF_COOKIE_NAME format and forbids the session cookie name', () => {
+    expect(
+      validateEnv({ ...baseEnv, CSRF_COOKIE_NAME: 'custom-csrf_1' }).CSRF_COOKIE_NAME,
+    ).toBe('custom-csrf_1');
+    expect(() => validateEnv({ ...baseEnv, CSRF_COOKIE_NAME: 'bad name' })).toThrow(
+      /CSRF_COOKIE_NAME/,
+    );
+    expect(() => validateEnv({ ...baseEnv, CSRF_COOKIE_NAME: '' })).toThrow(/CSRF_COOKIE_NAME/);
+    expect(() => validateEnv({ ...baseEnv, CSRF_COOKIE_NAME: 'vn_session' })).toThrow(
+      /CSRF_COOKIE_NAME: 不能与会话 Cookie 名 vn_session 相同/,
     );
   });
 });

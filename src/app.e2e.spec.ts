@@ -3,6 +3,7 @@ import type { Server } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { AppModule } from './app.module';
 import { configureApp } from './configure-app';
 import { loadEnv } from './config/load-env';
@@ -15,7 +16,11 @@ describe('engineering baseline (e2e)', () => {
     const env = loadEnv();
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule.forRoot(env)],
-    }).compile();
+    })
+      // 基础测试不依赖本机 MySQL：替换运行时 DataSource，避免真正建立连接。
+      .overrideProvider(DataSource)
+      .useValue({ isInitialized: false, manager: {} })
+      .compile();
     app = moduleRef.createNestApplication({ logger: false });
     configureApp(app);
     await app.init();
