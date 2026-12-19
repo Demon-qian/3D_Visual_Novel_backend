@@ -4,7 +4,10 @@ import {
   parseSemver,
   type StoryManifest,
 } from '../../story/content/manifest';
-import type { StoryContent } from '../../story/content/story-schema';
+import type {
+  SceneLayoutContent,
+  StoryContent,
+} from '../../story/content/story-schema';
 import { LocationEntity } from '../../location/entities/location.entity';
 import { SceneLayoutEntity } from '../../location/entities/scene-layout.entity';
 import { StoryNodeEntity } from '../../story/entities/story-node.entity';
@@ -20,6 +23,64 @@ export class SeedContentCompatibilityError extends Error {
     );
     this.name = 'SeedContentCompatibilityError';
   }
+}
+
+export interface StoredLayoutRow {
+  id: string;
+  locationId: string;
+  layoutVersion: number;
+  schemaVersion: number;
+  compatibleFromVersion: number;
+  layoutJson: unknown;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'null';
+  }
+  if (Array.isArray(value)) {
+    const items = value.map((item) => canonicalJson(item));
+    return `[${items.join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  const entries = keys.map(
+    (key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`,
+  );
+  return `{${entries.join(',')}}`;
+}
+
+/**
+ * 同一布局（相同 id 与 layoutVersion）的内容或元数据发生变化时必须提升 layoutVersion，
+ * 否则旧存档/日志记录的 layoutVersion 会被错误地当作新布局继续使用，
+ * 前端也无法凭 layoutVersion 判断布局已变化。
+ */
+export function findLayoutVersionConflicts(
+  existingLayouts: readonly StoredLayoutRow[],
+  incomingLayouts: readonly SceneLayoutContent[],
+): string[] {
+  const issues: string[] = [];
+  const existingById = new Map(
+    existingLayouts.map((row) => [row.id, row] as const),
+  );
+  for (const layout of incomingLayouts) {
+    const existing = existingById.get(layout.id);
+    if (!existing || existing.layoutVersion !== layout.layoutVersion) {
+      continue;
+    }
+    const metadataChanged =
+      existing.locationId !== layout.locationId ||
+      existing.schemaVersion !== layout.schemaVersion ||
+      existing.compatibleFromVersion !== layout.compatibleFromVersion;
+    const contentChanged =
+      canonicalJson(existing.layoutJson) !== canonicalJson(layout.layout);
+    if (metadataChanged || contentChanged) {
+      issues.push(
+        `布局 ${layout.id}（${layout.locationId}#${layout.layoutVersion}）内容发生变化但 layoutVersion 未提升；请提升 layoutVersion 并使用新的布局 ID`,
+      );
+    }
+  }
+  return issues;
 }
 
 /**
@@ -65,6 +126,10 @@ export async function assertSeedCompatibleWithStoredReferences(
   );
   const existingNodeVersions = new Map(
     existingNodes.map((row) => [row.id, row.contentVersion] as const),
+  );
+
+  issues.push(
+    ...findLayoutVersionConflicts(existingLayouts, content.sceneLayouts),
   );
 
   const snapshots = await manager.getRepository(SaveSnapshotEntity).find();

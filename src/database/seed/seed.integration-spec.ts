@@ -1,5 +1,7 @@
 import bcrypt from 'bcryptjs';
-import { resolve } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { DataSource } from 'typeorm';
 import { loadEnv } from '../../config/load-env';
 import type { Env } from '../../config/env';
@@ -319,5 +321,50 @@ describe('content and demo user seed (real MySQL)', () => {
       await dataSource.getRepository(LocationEntity).findOneBy({ id: 'loc_library' }),
     ).toBeNull();
     expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(1);
+  });
+
+  it('rejects seed when layout content changes without bumping layoutVersion', async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'vn-seed-layout-'));
+    const contentDirectory = join(tempRoot, 'story');
+    try {
+      cpSync(resolve(process.cwd(), 'content/story'), contentDirectory, {
+        recursive: true,
+      });
+      await seedDatabase(env, {
+        database: env.DB_TEST_DATABASE,
+        contentDirectory,
+        seedDemoAccount: false,
+      });
+      const expected = must(
+        (await loadValidatedRepositoryContent()).content.sceneLayouts[0],
+      );
+
+      const layoutFile = join(contentDirectory, 'scene-layouts.json');
+      const layouts = JSON.parse(readFileSync(layoutFile, 'utf8')) as Array<{
+        layout: { triggerZones: Array<{ bounds: { maxX: number } }> };
+      }>;
+      const firstLayout = layouts[0];
+      const firstZone = firstLayout?.layout.triggerZones[0];
+      if (!firstLayout || !firstZone) {
+        throw new Error('scene-layouts.json 缺少触发区');
+      }
+      firstZone.bounds.maxX = 2;
+      writeFileSync(layoutFile, JSON.stringify(layouts), 'utf8');
+
+      await expect(
+        seedDatabase(env, {
+          database: env.DB_TEST_DATABASE,
+          contentDirectory,
+          seedDemoAccount: false,
+        }),
+      ).rejects.toThrow(/layoutVersion/);
+
+      const stored = await dataSource
+        .getRepository(SceneLayoutEntity)
+        .findOneByOrFail({ id: 'layout_library_v1' });
+      expect(stored.layoutJson).toEqual(expected.layout);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

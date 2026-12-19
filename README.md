@@ -108,6 +108,7 @@ npm run seed -- --test
 
 - 在单个 MySQL 事务内执行：先做内容兼容守卫，再导入内容与演示账号；任何失败整体回滚。
 - 内容兼容守卫：读取旧 `save_snapshot`（`location_id`/`layout_version`/`current_node_id`/`ending_node_id` 及 `content_version`）与 `playthrough_choice_log`（`node_id`/`next_node_id`）引用；引用内容不在当前内容包且历史行 `content_version` 超出 `manifest.compatibleFromVersion ~ contentVersion` 兼容范围（或不存在）时拒绝 seed，避免旧存档继续游戏拿到不完整内容。
+- 布局版本漂移守卫：库中已存在同业务 ID 且同 `layout_version` 的布局行，而当前内容包的 `schema_version`/`compatible_from_version`/`layout_json` 内容发生变化（规范化 JSON 比较，键序无关）时拒绝 seed，要求提升 `layoutVersion` 并使用新的布局 ID；防止旧存档/旧日志记录的 `layout_version` 被错误地当作新布局继续使用。
 - 按稳定业务 ID 幂等 upsert 5 张内容表；只在当前内容包中的行写入 `content_version = manifest.contentVersion`，保留的历史行不覆盖 `content_version`、不删除。
 - 演示账号：用户名 `demo_player`，密码只从 `SEED_DEMO_PASSWORD` 读取（`.env.example` 提供开发默认示例 `VnDemo@2026`，仅课程演示，不是任何个人真实账号或复用密码）；数据库只保存 bcryptjs 生成的 `$2b$` 哈希（`PASSWORD_HASH_ROUNDS`，默认 12），不存明文；已存在时不重复创建、不覆盖已有密码哈希。
 - 安全边界：默认只在 development/test 启用演示账号 seed（`SEED_DEMO_ACCOUNT` 未设置或为 `true`）；production 下 `SEED_DEMO_ACCOUNT=true` 会在环境变量校验阶段报错要求关闭，`SEED_DEMO_ACCOUNT=false`/留空时 seed 跳过演示账号（输出 `demoUser=skipped`）；显式传 `seedDemoAccount: true` 也会被拒绝。
@@ -121,13 +122,13 @@ npm run test:integration
 
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
-- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
+- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion` 时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
 - CI：`.github/workflows/ci.yml` 的 `integration` job 使用 `mysql:8.0` service 映射端口 `3308`，顺序为 `npm ci` → `cp .env.example .env` → `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
 
 ## 已完成状态与后续阶段
 
-- 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定。
-- 跨端状态：前端最小登录/大厅/占位漫游/对话/结局 UI 已接入，浏览器实机跑通“登录—新游戏—进入地点—触发—选择—自动存档—刷新恢复—真结局”；前端图鉴与 Three.js 漫游未开始。
-- 后续阶段：Three.js 漫游与触发检测、大厅进度/图鉴、三地点约 30 节点正式剧情、阶段四认证安全加固与旧存档兼容迁移。
+- 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫（同 id 同 `layout_version` 内容变化即拒绝）。
+- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI，浏览器实机跑通“登录—新游戏—进入地点—触发—选择—自动存档—刷新恢复—真结局”；前端图鉴与三地点正式内容未开始。
+- 后续阶段：大厅进度/图鉴、三地点约 30 节点正式剧情与布局几何、阶段四认证安全加固与旧存档兼容迁移。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。
