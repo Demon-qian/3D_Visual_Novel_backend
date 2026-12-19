@@ -13,8 +13,12 @@ async function main(): Promise<void> {
       database,
       contentDirectory: contentArg,
     });
+    const demoUserLabel =
+      summary.demoUser === null
+        ? 'skipped'
+        : `${summary.demoUser.username}(${summary.demoUser.created ? 'created' : 'existing'})`;
     console.log(
-      `Seed passed: database=${summary.database}, content v${summary.content.contentVersion}, locations=${summary.content.locations}, fragments=${summary.content.fragments}, sceneLayouts=${summary.content.sceneLayouts}, storyNodes=${summary.content.storyNodes}, storyChoices=${summary.content.storyChoices}, demoUser=${summary.demoUser.username}(${summary.demoUser.created ? 'created' : 'existing'})`,
+      `Seed passed: database=${summary.database}, content v${summary.content.contentVersion}, locations=${summary.content.locations}, fragments=${summary.content.fragments}, sceneLayouts=${summary.content.sceneLayouts}, storyNodes=${summary.content.storyNodes}, storyChoices=${summary.content.storyChoices}, demoUser=${demoUserLabel}`,
     );
   } catch (error) {
     if (error instanceof StorySeedValidationError) {

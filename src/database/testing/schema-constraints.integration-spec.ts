@@ -115,13 +115,13 @@ describe('database-level constraints (real MySQL)', () => {
 
   afterAll(async () => {
     if (dataSource?.isInitialized) {
-      await resetBusinessTables(dataSource);
+      await resetBusinessTables(dataSource, env);
       await dataSource.destroy();
     }
   });
 
   beforeEach(async () => {
-    await resetBusinessTables(dataSource);
+    await resetBusinessTables(dataSource, env);
     await insertBaseFixture();
   });
 

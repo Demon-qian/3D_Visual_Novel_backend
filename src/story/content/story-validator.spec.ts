@@ -6,6 +6,7 @@ import type {
 } from './story-schema';
 import {
   validateStoryPackageData,
+  type StoryGraphValidationOptions,
   type StoryValidationIssue,
 } from './story-validator';
 
@@ -183,8 +184,9 @@ function findChoice(content: StoryContent, id: string): StoryChoiceContent {
 function expectInvalid(
   manifest: unknown,
   content: unknown,
+  options?: StoryGraphValidationOptions,
 ): StoryValidationIssue[] {
-  const result = validateStoryPackageData(manifest, content);
+  const result = validateStoryPackageData(manifest, content, options);
   expect(result.ok).toBe(false);
   if (result.ok) {
     throw new Error('预期校验失败，但实际通过');
@@ -266,6 +268,171 @@ describe('story content validation', () => {
       must(content.fragments[0]).id = 'loc_a';
       findNode(content, 'node_gain').rewardFragmentId = 'loc_a';
       findChoice(content, 'choice_entry_gain').id = 'node_entry';
+
+      const result = validateStoryPackageData(validManifest(), content);
+
+      expect(result.ok).toBe(true);
+    });
+
+    it('accepts a later trigger zone whose ending condition depends on a fragment from an earlier zone', () => {
+      const content = validContent();
+      const layout = must(content.sceneLayouts[0]);
+      const secondZone = structuredClone(must(layout.layout.triggerZones[0]));
+      secondZone.id = 'zone_b';
+      secondZone.entryNodeId = 'node_final';
+      secondZone.prompt = '进入最终场景';
+      layout.layout.triggerZones.push(secondZone);
+
+      content.storyNodes = content.storyNodes.filter((node) =>
+        ['node_entry', 'node_final', 'ending_normal', 'ending_true', 'node_done'].includes(
+          node.id,
+        ),
+      );
+      findNode(content, 'node_entry').rewardFragmentId = 'frag_a';
+      content.storyChoices = [
+        {
+          id: 'choice_zone1_end',
+          nodeId: 'node_entry',
+          text: '收起纸条',
+          nextNodeId: null,
+          sortOrder: 0,
+          prerequisite: null,
+        },
+        {
+          id: 'choice_final_true',
+          nodeId: 'node_final',
+          text: '推开门',
+          nextNodeId: 'ending_true',
+          sortOrder: 0,
+          prerequisite: { type: 'fragment_count', op: 'gte', value: 1 },
+        },
+        {
+          id: 'choice_final_normal',
+          nodeId: 'node_final',
+          text: '离开',
+          nextNodeId: 'ending_normal',
+          sortOrder: 1,
+          prerequisite: { type: 'fragment_count', op: 'lt', value: 1 },
+        },
+      ];
+
+      const result = validateStoryPackageData(validManifest(), content);
+
+      expect(result.ok).toBe(true);
+    });
+
+    it('validates a multi-fragment chain without unbounded state growth', () => {
+      const content = validContent();
+      content.fragments = Array.from({ length: 8 }, (_, index) => ({
+        id: `frag_multi_${index}`,
+        name: `多碎片 ${index}`,
+        description: null,
+        sortOrder: index + 1,
+      }));
+      content.storyNodes = [
+        {
+          id: 'node_entry',
+          locationId: 'loc_a',
+          nodeType: 'story',
+          endingType: null,
+          speaker: null,
+          text: '起点',
+          rewardFragmentId: 'frag_multi_0',
+        },
+        ...Array.from({ length: 7 }, (_, index) => {
+          const step = index + 1;
+          return {
+            id: `node_step_${step}`,
+            locationId: 'loc_a',
+            nodeType: 'story' as const,
+            endingType: null,
+            speaker: null,
+            text: `步骤 ${step}`,
+            rewardFragmentId: `frag_multi_${step}`,
+          };
+        }),
+        {
+          id: 'node_final',
+          locationId: 'loc_a',
+          nodeType: 'story',
+          endingType: null,
+          speaker: null,
+          text: '最终节点',
+          rewardFragmentId: null,
+        },
+        {
+          id: 'ending_normal',
+          locationId: 'loc_a',
+          nodeType: 'ending',
+          endingType: 'normal',
+          speaker: null,
+          text: '普通结局',
+          rewardFragmentId: null,
+        },
+        {
+          id: 'ending_true',
+          locationId: 'loc_a',
+          nodeType: 'ending',
+          endingType: 'true',
+          speaker: null,
+          text: '真结局',
+          rewardFragmentId: null,
+        },
+        {
+          id: 'node_done',
+          locationId: 'loc_a',
+          nodeType: 'completed',
+          endingType: null,
+          speaker: null,
+          text: '已完成',
+          rewardFragmentId: null,
+        },
+      ];
+      content.storyChoices = [
+        {
+          id: 'choice_entry_chain',
+          nodeId: 'node_entry',
+          text: '收集碎片',
+          nextNodeId: 'node_step_1',
+          sortOrder: 0,
+          prerequisite: null,
+        },
+        {
+          id: 'choice_entry_skip',
+          nodeId: 'node_entry',
+          text: '直接结束',
+          nextNodeId: 'node_final',
+          sortOrder: 1,
+          prerequisite: null,
+        },
+        ...Array.from({ length: 7 }, (_, index) => {
+          const step = index + 1;
+          return {
+            id: `choice_step_${step}`,
+            nodeId: `node_step_${step}`,
+            text: '继续',
+            nextNodeId: step === 7 ? 'node_final' : `node_step_${step + 1}`,
+            sortOrder: 0,
+            prerequisite: null,
+          };
+        }),
+        {
+          id: 'choice_final_true',
+          nodeId: 'node_final',
+          text: '真结局',
+          nextNodeId: 'ending_true',
+          sortOrder: 0,
+          prerequisite: { type: 'fragment_count', op: 'gte', value: 8 },
+        },
+        {
+          id: 'choice_final_normal',
+          nodeId: 'node_final',
+          text: '普通结局',
+          nextNodeId: 'ending_normal',
+          sortOrder: 1,
+          prerequisite: { type: 'fragment_count', op: 'lt', value: 8 },
+        },
+      ];
 
       const result = validateStoryPackageData(validManifest(), content);
 
@@ -636,6 +803,14 @@ describe('story content validation', () => {
   });
 
   describe('graph structure and endings', () => {
+    it('stops propagation with a diagnostic error when the reachability state limit is exceeded', () => {
+      const issues = expectInvalid(validManifest(), validContent(), {
+        maxReachabilityStates: 2,
+      });
+
+      expectIssue(issues, /剧情可达状态数超过上限 2/);
+    });
+
     it('rejects a cycle in the story graph', () => {
       const content = validContent();
       content.storyChoices.push({

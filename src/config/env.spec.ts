@@ -92,4 +92,49 @@ describe('validateEnv', () => {
       ).toThrow(/PASSWORD_HASH_ROUNDS/);
     },
   );
+
+  it('has safe defaults for seed and test-db guard settings', () => {
+    const env = validateEnv(baseEnv);
+
+    expect(env.SEED_DEMO_ACCOUNT).toBeUndefined();
+    expect(env.SEED_DEMO_PASSWORD).toBeUndefined();
+    expect(env.ALLOW_TEST_DB_TRUNCATE).toBe('false');
+  });
+
+  it('validates SEED_DEMO_ACCOUNT, SEED_DEMO_PASSWORD and production guard', () => {
+    expect(validateEnv({ ...baseEnv, SEED_DEMO_ACCOUNT: 'false' }).SEED_DEMO_ACCOUNT).toBe('false');
+    expect(
+      validateEnv({ ...baseEnv, SEED_DEMO_PASSWORD: 'VnDemo@2026' }).SEED_DEMO_PASSWORD,
+    ).toBe('VnDemo@2026');
+    expect(() => validateEnv({ ...baseEnv, SEED_DEMO_ACCOUNT: 'yes' })).toThrow(
+      /SEED_DEMO_ACCOUNT/,
+    );
+    expect(() => validateEnv({ ...baseEnv, SEED_DEMO_PASSWORD: 'short' })).toThrow(
+      /SEED_DEMO_PASSWORD/,
+    );
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        NODE_ENV: 'production',
+        DB_PASSWORD: 'strong-password',
+        CORS_ORIGIN: 'https://game.example.com',
+        SEED_DEMO_ACCOUNT: 'true',
+      }),
+    ).toThrow(/SEED_DEMO_ACCOUNT: 生产环境禁止启用演示账号/);
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        NODE_ENV: 'production',
+        DB_PASSWORD: 'strong-password',
+        CORS_ORIGIN: 'https://game.example.com',
+        SEED_DEMO_ACCOUNT: 'false',
+      }),
+    ).not.toThrow();
+    expect(validateEnv({ ...baseEnv, ALLOW_TEST_DB_TRUNCATE: 'true' }).ALLOW_TEST_DB_TRUNCATE).toBe(
+      'true',
+    );
+    expect(() => validateEnv({ ...baseEnv, ALLOW_TEST_DB_TRUNCATE: 'yes' })).toThrow(
+      /ALLOW_TEST_DB_TRUNCATE/,
+    );
+  });
 });

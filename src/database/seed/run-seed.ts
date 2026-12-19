@@ -4,6 +4,7 @@ import type { Env } from '../../config/env';
 import { validateStoryDirectory } from '../../story/content/story-package';
 import type { StoryValidationIssue } from '../../story/content/story-validator';
 import { buildDataSourceOptions } from '../typeorm.config';
+import { assertSeedCompatibleWithStoredReferences } from './content-compatibility-guard';
 import { seedContent, type ContentSeedSummary } from './seed-content';
 import {
   seedDemoUser,
@@ -20,16 +21,44 @@ export class StorySeedValidationError extends Error {
 export interface SeedOptions {
   database?: string;
   contentDirectory?: string;
+  seedDemoAccount?: boolean;
 }
 
 export interface SeedSummary {
   database: string;
   content: ContentSeedSummary;
-  demoUser: DemoUserSeedResult;
+  demoUser: DemoUserSeedResult | null;
+}
+
+function resolveDemoPassword(
+  env: Env,
+  seedDemoAccountOverride?: boolean,
+): string | null {
+  const isProduction = env.NODE_ENV === 'production';
+  const requested =
+    seedDemoAccountOverride ??
+    (isProduction
+      ? env.SEED_DEMO_ACCOUNT === 'true'
+      : env.SEED_DEMO_ACCOUNT !== 'false');
+
+  if (!requested) {
+    return null;
+  }
+  if (isProduction) {
+    throw new Error(
+      '生产环境禁止 seed 演示账号：请设置 SEED_DEMO_ACCOUNT=false 或不传 seedDemoAccount',
+    );
+  }
+  if (!env.SEED_DEMO_PASSWORD) {
+    throw new Error(
+      '已启用演示账号 seed，但缺少 SEED_DEMO_PASSWORD（参考 .env.example）',
+    );
+  }
+  return env.SEED_DEMO_PASSWORD;
 }
 
 /**
- * 校验 content/story 后，在单个 MySQL 事务内写入内容与演示账号。
+ * 校验 content/story，并在单个 MySQL 事务内写内容、校验历史引用兼容性、写入演示账号。
  * 任何校验或写入失败都会整体回滚。
  */
 export async function seedDatabase(
@@ -47,16 +76,26 @@ export async function seedDatabase(
     throw new StorySeedValidationError(validation.issues);
   }
 
+  const demoPassword = resolveDemoPassword(env, options.seedDemoAccount);
+
   const dataSource = new DataSource(buildDataSourceOptions(env, database));
   await dataSource.initialize();
   try {
     return await dataSource.transaction(async (manager) => {
+      await assertSeedCompatibleWithStoredReferences(
+        manager,
+        validation.content,
+        validation.manifest,
+      );
       const content = await seedContent(
         manager,
         validation.content,
         validation.manifest,
       );
-      const demoUser = await seedDemoUser(manager, env.PASSWORD_HASH_ROUNDS);
+      const demoUser =
+        demoPassword === null
+          ? null
+          : await seedDemoUser(manager, demoPassword, env.PASSWORD_HASH_ROUNDS);
       return { database, content, demoUser };
     });
   } finally {

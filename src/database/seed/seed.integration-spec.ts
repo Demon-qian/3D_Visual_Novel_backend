@@ -15,6 +15,8 @@ import { seedContent } from './seed-content';
 import { DEMO_ACCOUNT, seedDemoUser } from './seed-demo-user';
 import { seedDatabase, StorySeedValidationError } from './run-seed';
 
+const LEGACY_HASH64 = 'b'.repeat(64);
+
 function must<T>(value: T | undefined): T {
   if (value === undefined) {
     throw new Error('测试 fixture 缺少预期数据');
@@ -35,28 +37,55 @@ async function loadValidatedRepositoryContent() {
 describe('content and demo user seed (real MySQL)', () => {
   let env: Env;
   let dataSource: DataSource;
+  let demoPassword: string;
+
+  async function insertLegacyContentAndUser(): Promise<void> {
+    await dataSource.query(
+      `INSERT INTO \`user\` (\`id\`, \`username\`, \`password_hash\`, \`display_name\`) VALUES (100, 'legacy_user', '$2b$12$legacyhash', NULL)`,
+    );
+    await dataSource.query(
+      `INSERT INTO \`location\` (\`id\`, \`name\`, \`description\`, \`sort_order\`, \`content_version\`) VALUES ('loc_legacy', '旧地点', NULL, 2, '0.9.0')`,
+    );
+    await dataSource.query(
+      `INSERT INTO \`scene_layout\` (\`id\`, \`location_id\`, \`layout_version\`, \`schema_version\`, \`compatible_from_version\`, \`layout_json\`, \`content_version\`) VALUES ('layout_legacy', 'loc_legacy', 1, 1, 1, '{}', '0.9.0')`,
+    );
+    await dataSource.query(
+      `INSERT INTO \`story_node\` (\`id\`, \`location_id\`, \`node_type\`, \`ending_type\`, \`speaker\`, \`text\`, \`reward_fragment_id\`, \`content_version\`) VALUES ('node_legacy', 'loc_legacy', 'story', NULL, NULL, '旧节点', NULL, '0.9.0')`,
+    );
+    await dataSource.query(
+      `INSERT INTO \`playthrough\` (\`id\`, \`user_id\`, \`status\`, \`current_location_id\`, \`current_node_id\`, \`ending_node_id\`, \`version\`, \`ended_at\`) VALUES (100, 100, 'active', 'loc_legacy', 'node_legacy', NULL, 1, NULL)`,
+    );
+  }
 
   beforeAll(async () => {
     env = loadEnv();
+    const configuredDemoPassword = env.SEED_DEMO_PASSWORD;
+    if (!configuredDemoPassword) {
+      throw new Error('集成测试需要配置 SEED_DEMO_PASSWORD（见 .env.example）');
+    }
+    demoPassword = configuredDemoPassword;
     dataSource = await createTestDataSource(env);
   });
 
   afterAll(async () => {
     if (dataSource?.isInitialized) {
-      await resetBusinessTables(dataSource);
+      await resetBusinessTables(dataSource, env);
       await dataSource.destroy();
     }
   });
 
   beforeEach(async () => {
-    await resetBusinessTables(dataSource);
+    await resetBusinessTables(dataSource, env);
   });
 
   it('seeds content and demo user idempotently with bcrypt hash', async () => {
     const validation = await loadValidatedRepositoryContent();
     const expectedContent = validation.content;
 
-    const first = await seedDatabase(env, { database: env.DB_TEST_DATABASE });
+    const first = await seedDatabase(env, {
+      database: env.DB_TEST_DATABASE,
+      seedDemoAccount: true,
+    });
     expect(first.content).toEqual({
       contentVersion: '1.0.0',
       locations: 1,
@@ -112,15 +141,19 @@ describe('content and demo user seed (real MySQL)', () => {
       .getOneOrFail();
     expect(user.displayName).toBe(DEMO_ACCOUNT.displayName);
     expect(user.passwordHash.startsWith('$2b$')).toBe(true);
+    expect(user.passwordHash).not.toContain(demoPassword);
     expect(bcrypt.getRounds(user.passwordHash)).toBe(env.PASSWORD_HASH_ROUNDS);
     await expect(
-      bcrypt.compare(DEMO_ACCOUNT.password, user.passwordHash),
+      bcrypt.compare(demoPassword, user.passwordHash),
     ).resolves.toBe(true);
     await expect(
       bcrypt.compare('wrong-password', user.passwordHash),
     ).resolves.toBe(false);
 
-    const second = await seedDatabase(env, { database: env.DB_TEST_DATABASE });
+    const second = await seedDatabase(env, {
+      database: env.DB_TEST_DATABASE,
+      seedDemoAccount: true,
+    });
     expect(second.demoUser).toEqual({
       username: DEMO_ACCOUNT.username,
       created: false,
@@ -128,6 +161,37 @@ describe('content and demo user seed (real MySQL)', () => {
     expect(await userRepository.count()).toBe(1);
     expect(await locationRepository.count()).toBe(1);
     expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(6);
+  });
+
+  it('skips demo account when disabled and refuses it in production', async () => {
+    const skipped = await seedDatabase(env, {
+      database: env.DB_TEST_DATABASE,
+      seedDemoAccount: false,
+    });
+    expect(skipped.demoUser).toBeNull();
+    expect(await dataSource.getRepository(UserEntity).count()).toBe(0);
+    expect(await dataSource.getRepository(LocationEntity).count()).toBe(1);
+
+    await resetBusinessTables(dataSource, env);
+    const productionEnv: Env = {
+      ...env,
+      NODE_ENV: 'production',
+      SEED_DEMO_ACCOUNT: 'false',
+    };
+    const productionSummary = await seedDatabase(productionEnv, {
+      database: env.DB_TEST_DATABASE,
+    });
+    expect(productionSummary.demoUser).toBeNull();
+    expect(await dataSource.getRepository(UserEntity).count()).toBe(0);
+    expect(await dataSource.getRepository(LocationEntity).count()).toBe(1);
+
+    await expect(
+      seedDatabase(productionEnv, {
+        database: env.DB_TEST_DATABASE,
+        seedDemoAccount: true,
+      }),
+    ).rejects.toThrow(/生产环境禁止 seed 演示账号/);
+    expect(await dataSource.getRepository(UserEntity).count()).toBe(0);
   });
 
   it('updates rows in the current package and preserves historical rows untouched', async () => {
@@ -160,7 +224,10 @@ describe('content and demo user seed (real MySQL)', () => {
       contentVersion: '0.9.0',
     });
 
-    await seedDatabase(env, { database: env.DB_TEST_DATABASE });
+    await seedDatabase(env, {
+      database: env.DB_TEST_DATABASE,
+      seedDemoAccount: false,
+    });
 
     const currentLocation = await locationRepository.findOneByOrFail({
       id: 'loc_library',
@@ -186,7 +253,7 @@ describe('content and demo user seed (real MySQL)', () => {
     await expect(
       dataSource.transaction(async (manager) => {
         await seedContent(manager, validation.content, validation.manifest);
-        await seedDemoUser(manager, env.PASSWORD_HASH_ROUNDS);
+        await seedDemoUser(manager, demoPassword, env.PASSWORD_HASH_ROUNDS);
         throw new Error('forced rollback');
       }),
     ).rejects.toThrow(/forced rollback/);
@@ -202,10 +269,55 @@ describe('content and demo user seed (real MySQL)', () => {
       seedDatabase(env, {
         database: env.DB_TEST_DATABASE,
         contentDirectory: resolve(process.cwd(), 'content/does-not-exist'),
+        seedDemoAccount: true,
       }),
     ).rejects.toBeInstanceOf(StorySeedValidationError);
 
     expect(await dataSource.getRepository(LocationEntity).count()).toBe(0);
     expect(await dataSource.getRepository(UserEntity).count()).toBe(0);
+  });
+
+  it('rejects seed when an old snapshot references content outside the manifest compatibility range', async () => {
+    await insertLegacyContentAndUser();
+    await dataSource.query(
+      `INSERT INTO \`save_snapshot\` (\`playthrough_id\`, \`version\`, \`schema_version\`, \`content_version\`, \`status\`, \`location_id\`, \`layout_version\`, \`current_node_id\`, \`ending_node_id\`, \`snapshot_json\`) VALUES (100, 1, 1, '1.0.0', 'active', 'loc_legacy', 1, 'node_legacy', NULL, '{}')`,
+    );
+
+    await expect(
+      seedDatabase(env, {
+        database: env.DB_TEST_DATABASE,
+        seedDemoAccount: false,
+      }),
+    ).rejects.toThrow(/超出 manifest 兼容范围/);
+
+    expect(
+      await dataSource.getRepository(LocationEntity).findOneBy({ id: 'loc_library' }),
+    ).toBeNull();
+    expect(await dataSource.getRepository(LocationEntity).count()).toBe(1);
+    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(1);
+    expect(await dataSource.getRepository(UserEntity).count()).toBe(1);
+  });
+
+  it('rejects seed when a choice log references an old node outside the compatibility range', async () => {
+    await insertLegacyContentAndUser();
+    await dataSource.query(
+      `INSERT INTO \`story_choice\` (\`id\`, \`node_id\`, \`text\`, \`next_node_id\`, \`sort_order\`, \`prerequisite_json\`, \`content_version\`) VALUES ('choice_legacy', 'node_legacy', '旧选项', NULL, 0, NULL, '0.9.0')`,
+    );
+    await dataSource.query(
+      `INSERT INTO \`playthrough_choice_log\` (\`user_id\`, \`playthrough_id\`, \`idempotency_key\`, \`request_hash\`, \`node_id\`, \`choice_id\`, \`next_node_id\`, \`result_version\`, \`response_schema_version\`, \`result_json\`) VALUES (100, 100, 'legacy-key', ?, 'node_legacy', 'choice_legacy', NULL, 1, 1, '{}')`,
+      [LEGACY_HASH64],
+    );
+
+    await expect(
+      seedDatabase(env, {
+        database: env.DB_TEST_DATABASE,
+        seedDemoAccount: false,
+      }),
+    ).rejects.toThrow(/node_legacy/);
+
+    expect(
+      await dataSource.getRepository(LocationEntity).findOneBy({ id: 'loc_library' }),
+    ).toBeNull();
+    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(1);
   });
 });

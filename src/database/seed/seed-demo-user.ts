@@ -2,10 +2,9 @@ import bcrypt from 'bcryptjs';
 import type { EntityManager } from 'typeorm';
 import { UserEntity } from '../../auth/entities/user.entity';
 
-// 课程演示专用账号；不是任何个人真实账号或复用密码。
+// 课程演示专用账号标识；密码只从 env(SEED_DEMO_PASSWORD) 读取，不在代码内硬编码。
 export const DEMO_ACCOUNT = {
   username: 'demo_player',
-  password: 'VnDemo@2026',
   displayName: '演示玩家',
 } as const;
 
@@ -19,6 +18,7 @@ export interface DemoUserSeedResult {
  */
 export async function seedDemoUser(
   manager: EntityManager,
+  password: string,
   passwordHashRounds: number,
 ): Promise<DemoUserSeedResult> {
   const repository = manager.getRepository(UserEntity);
@@ -27,7 +27,7 @@ export async function seedDemoUser(
     return { username: DEMO_ACCOUNT.username, created: false };
   }
 
-  const passwordHash = await bcrypt.hash(DEMO_ACCOUNT.password, passwordHashRounds);
+  const passwordHash = await bcrypt.hash(password, passwordHashRounds);
   await repository.insert({
     username: DEMO_ACCOUNT.username,
     passwordHash,

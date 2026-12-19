@@ -49,6 +49,9 @@ export const envSchema = z
       error: '必须为 false，建表一律走 TypeORM migration',
     }),
     PASSWORD_HASH_ROUNDS: passwordHashRoundsSchema,
+    SEED_DEMO_ACCOUNT: z.enum(['true', 'false']).optional(),
+    SEED_DEMO_PASSWORD: z.string().trim().min(8, '至少 8 位').optional(),
+    ALLOW_TEST_DB_TRUNCATE: z.enum(['true', 'false']).default('false'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.DB_PASSWORD.trim() === '') {
@@ -56,6 +59,13 @@ export const envSchema = z
         code: 'custom',
         path: ['DB_PASSWORD'],
         message: '生产环境不能为空',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.SEED_DEMO_ACCOUNT === 'true') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SEED_DEMO_ACCOUNT'],
+        message: '生产环境禁止启用演示账号 seed（必须为 false 或留空）',
       });
     }
   });

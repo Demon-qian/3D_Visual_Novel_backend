@@ -49,11 +49,22 @@ function prerequisiteSatisfied(
   return fragmentCount === prerequisite.value;
 }
 
+export interface StoryGraphValidationOptions {
+  maxReachabilityStates?: number;
+}
+
+export const DEFAULT_MAX_REACHABILITY_STATES = 10_000;
+
 /**
  * 校验已经通过 zod 的剧情内容包的图结构、引用与可达成规则。
  * 纯函数，不依赖 Nest/TypeORM/文件系统。
  */
-export function validateStoryGraph(content: StoryContent): StoryValidationIssue[] {
+export function validateStoryGraph(
+  content: StoryContent,
+  options: StoryGraphValidationOptions = {},
+): StoryValidationIssue[] {
+  const maxReachabilityStates =
+    options.maxReachabilityStates ?? DEFAULT_MAX_REACHABILITY_STATES;
   const issues: StoryValidationIssue[] = [];
   const addIssue = (path: string, message: string): void => {
     issues.push({ path, message });
@@ -435,97 +446,7 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
     }
   }
 
-  // 按触发区入口做带碎片集合的可达状态传播（仅沿满足前置条件的选项前进）。
-  const knownFragmentIds = new Set(fragmentById.keys());
-  const possibleFragmentSetsByNode = new Map<string, Map<string, Set<string>>>();
-  const pathCollectedFragmentIds = new Set<string>();
-
-  const addNodeReward = (
-    fragments: ReadonlySet<string>,
-    node: StoryNodeContent,
-  ): Set<string> => {
-    const next = new Set(fragments);
-    if (
-      node.nodeType !== 'completed' &&
-      node.rewardFragmentId !== null &&
-      knownFragmentIds.has(node.rewardFragmentId)
-    ) {
-      next.add(node.rewardFragmentId);
-    }
-    return next;
-  };
-
-  const recordFragmentSet = (
-    nodeId: string,
-    fragments: Set<string>,
-  ): boolean => {
-    let states = possibleFragmentSetsByNode.get(nodeId);
-    if (!states) {
-      states = new Map<string, Set<string>>();
-      possibleFragmentSetsByNode.set(nodeId, states);
-    }
-    const key = [...fragments].sort().join(',');
-    if (states.has(key)) {
-      return false;
-    }
-    states.set(key, fragments);
-    for (const fragmentId of fragments) {
-      pathCollectedFragmentIds.add(fragmentId);
-    }
-    return true;
-  };
-
-  for (const root of validRoots) {
-    const rootNode = nodeById.get(root);
-    if (!rootNode || rootNode.nodeType !== 'story') {
-      continue;
-    }
-    const initialFragments = addNodeReward(new Set<string>(), rootNode);
-    recordFragmentSet(rootNode.id, initialFragments);
-    const stateQueue: Array<{ nodeId: string; fragments: Set<string> }> = [
-      { nodeId: rootNode.id, fragments: initialFragments },
-    ];
-    while (stateQueue.length > 0) {
-      const current = stateQueue.pop();
-      if (!current) {
-        continue;
-      }
-      const node = nodeById.get(current.nodeId);
-      if (!node || node.nodeType !== 'story') {
-        continue;
-      }
-      const fragmentCount = current.fragments.size;
-      for (const choice of choicesByNode.get(node.id) ?? []) {
-        if (
-          choice.nextNodeId === null ||
-          !prerequisiteSatisfied(choice.prerequisite, fragmentCount)
-        ) {
-          continue;
-        }
-        const target = nodeById.get(choice.nextNodeId);
-        if (!target || target.nodeType === 'completed') {
-          continue;
-        }
-        const nextFragments = addNodeReward(current.fragments, target);
-        const inserted = recordFragmentSet(target.id, nextFragments);
-        if (inserted && target.nodeType === 'story') {
-          stateQueue.push({ nodeId: target.id, fragments: nextFragments });
-        }
-      }
-    }
-  }
-
-  // 碎片可获得性以实际可达路径上出现过的碎片为准（避免仅结构可达但被前置条件挡住）。
-  for (const fragment of content.fragments) {
-    if (!pathCollectedFragmentIds.has(fragment.id)) {
-      addIssue(
-        `fragments.${fragment.id}`,
-        `碎片不可获得：${fragment.id} 没有由任何实际可达路径发放`,
-      );
-    }
-  }
-
-  // 结局规则。
+  // 结局节点与结局选项分类（供全局状态传播与最终检查使用）。
   const endingNodes = content.storyNodes.filter((node) => node.nodeType === 'ending');
   for (const endingNode of endingNodes) {
     if (endingNode.endingType === null) {
@@ -540,11 +461,6 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
   }
 
   const endingChoicesByNode = new Map<string, StoryChoiceContent[]>();
-  const endingChoiceTargets: Array<{
-    choice: StoryChoiceContent;
-    sourceNodeId: string;
-    endingNodeId: string;
-  }> = [];
   for (const choice of content.storyChoices) {
     if (choice.nextNodeId === null) {
       continue;
@@ -560,23 +476,246 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
     const list = endingChoicesByNode.get(sourceNode.id) ?? [];
     list.push(choice);
     endingChoicesByNode.set(sourceNode.id, list);
-    endingChoiceTargets.push({
-      choice,
-      sourceNodeId: sourceNode.id,
-      endingNodeId: targetNode.id,
-    });
+  }
+
+  // 全局可达成传播：状态为 (已游玩触发区入口集合, 已收集碎片集合)。
+  // 允许先游玩其他触发区获得碎片，再进入依赖这些碎片的触发区；
+  // 每个触发区内仍按 (节点, 碎片集合) 精确传播，并设置状态上限防止指数爆炸。
+  const knownFragmentIds = new Set(fragmentById.keys());
+  const pathCollectedFragmentIds = new Set<string>();
+  const finalNodeAchievableCounts = new Map<string, Set<number>>();
+  const reachableEndingIds = new Set<string>();
+
+  let reachabilityStateCount = 0;
+  let stateLimitExceeded = false;
+  const countReachabilityState = (): boolean => {
+    reachabilityStateCount += 1;
+    if (reachabilityStateCount > maxReachabilityStates) {
+      stateLimitExceeded = true;
+      return false;
+    }
+    return true;
+  };
+
+  const fragmentSetKey = (fragments: ReadonlySet<string>): string =>
+    [...fragments].sort().join(',');
+
+  const addNodeReward = (
+    fragments: ReadonlySet<string>,
+    node: StoryNodeContent,
+    discovered: Set<string>,
+  ): Set<string> => {
+    const next = new Set(fragments);
+    if (
+      node.nodeType !== 'completed' &&
+      node.rewardFragmentId !== null &&
+      knownFragmentIds.has(node.rewardFragmentId)
+    ) {
+      if (!next.has(node.rewardFragmentId)) {
+        next.add(node.rewardFragmentId);
+        discovered.add(node.rewardFragmentId);
+      }
+    }
+    return next;
+  };
+
+  interface SceneSimulationResult {
+    roamFragmentSets: Map<string, Set<string>>;
+    discoveredFragmentIds: Set<string>;
+    endingIds: Set<string>;
+    finalNodeCounts: Map<string, Set<number>>;
+  }
+  const sceneSimulationCache = new Map<string, SceneSimulationResult>();
+
+  const simulateScene = (
+    rootNodeId: string,
+    startFragments: ReadonlySet<string>,
+  ): SceneSimulationResult => {
+    const cacheKey = `${rootNodeId}|${fragmentSetKey(startFragments)}`;
+    const cached = sceneSimulationCache.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const result: SceneSimulationResult = {
+      roamFragmentSets: new Map<string, Set<string>>(),
+      discoveredFragmentIds: new Set<string>(startFragments),
+      endingIds: new Set<string>(),
+      finalNodeCounts: new Map<string, Set<number>>(),
+    };
+    const rootNode = nodeById.get(rootNodeId);
+    if (!rootNode || rootNode.nodeType !== 'story') {
+      sceneSimulationCache.set(cacheKey, result);
+      return result;
+    }
+
+    const initialFragments = addNodeReward(
+      startFragments,
+      rootNode,
+      result.discoveredFragmentIds,
+    );
+    const localSeen = new Set<string>();
+    const localQueue: Array<{ nodeId: string; fragments: Set<string> }> = [];
+    const enqueueLocal = (nodeId: string, fragments: Set<string>): void => {
+      const stateKey = `${nodeId}|${fragmentSetKey(fragments)}`;
+      if (localSeen.has(stateKey)) {
+        return;
+      }
+      localSeen.add(stateKey);
+      if (!countReachabilityState()) {
+        return;
+      }
+      localQueue.push({ nodeId, fragments });
+    };
+    enqueueLocal(rootNodeId, initialFragments);
+
+    while (localQueue.length > 0 && !stateLimitExceeded) {
+      const current = localQueue.pop();
+      if (!current) {
+        continue;
+      }
+      const node = nodeById.get(current.nodeId);
+      if (!node || node.nodeType !== 'story') {
+        continue;
+      }
+      const fragmentCount = current.fragments.size;
+      if (endingChoicesByNode.has(node.id)) {
+        let counts = result.finalNodeCounts.get(node.id);
+        if (!counts) {
+          counts = new Set<number>();
+          result.finalNodeCounts.set(node.id, counts);
+        }
+        counts.add(fragmentCount);
+      }
+      for (const choice of choicesByNode.get(node.id) ?? []) {
+        if (!prerequisiteSatisfied(choice.prerequisite, fragmentCount)) {
+          continue;
+        }
+        if (choice.nextNodeId === null) {
+          const outcomeKey = fragmentSetKey(current.fragments);
+          if (!result.roamFragmentSets.has(outcomeKey)) {
+            result.roamFragmentSets.set(outcomeKey, current.fragments);
+          }
+          continue;
+        }
+        const target = nodeById.get(choice.nextNodeId);
+        if (!target || target.nodeType === 'completed') {
+          continue;
+        }
+        if (target.nodeType === 'ending') {
+          result.endingIds.add(target.id);
+          // 结局节点自身若带奖励碎片，进入结局时也可获得（用于碎片可获得性判断）。
+          addNodeReward(current.fragments, target, result.discoveredFragmentIds);
+          continue;
+        }
+        const nextFragments = addNodeReward(
+          current.fragments,
+          target,
+          result.discoveredFragmentIds,
+        );
+        enqueueLocal(target.id, nextFragments);
+        if (stateLimitExceeded) {
+          break;
+        }
+      }
+    }
+
+    if (!stateLimitExceeded) {
+      sceneSimulationCache.set(cacheKey, result);
+    }
+    return result;
+  };
+
+  const visitedGlobalStates = new Set<string>();
+  const globalQueue: Array<{
+    playedEntries: ReadonlySet<string>;
+    fragments: Set<string>;
+  }> = [];
+  const enqueueGlobalState = (
+    playedEntries: ReadonlySet<string>,
+    fragments: Set<string>,
+  ): void => {
+    const stateKey = `${[...playedEntries].sort().join(',')}|${fragmentSetKey(fragments)}`;
+    if (visitedGlobalStates.has(stateKey)) {
+      return;
+    }
+    visitedGlobalStates.add(stateKey);
+    if (!countReachabilityState()) {
+      return;
+    }
+    globalQueue.push({ playedEntries, fragments });
+  };
+  enqueueGlobalState(new Set<string>(), new Set<string>());
+
+  while (globalQueue.length > 0 && !stateLimitExceeded) {
+    const current = globalQueue.pop();
+    if (!current) {
+      continue;
+    }
+    for (const root of validRoots) {
+      if (current.playedEntries.has(root)) {
+        continue;
+      }
+      const rootNode = nodeById.get(root);
+      if (!rootNode || rootNode.nodeType !== 'story') {
+        continue;
+      }
+      const scene = simulateScene(root, current.fragments);
+      for (const fragmentId of scene.discoveredFragmentIds) {
+        pathCollectedFragmentIds.add(fragmentId);
+      }
+      for (const endingId of scene.endingIds) {
+        reachableEndingIds.add(endingId);
+      }
+      for (const [nodeId, counts] of scene.finalNodeCounts) {
+        let targetCounts = finalNodeAchievableCounts.get(nodeId);
+        if (!targetCounts) {
+          targetCounts = new Set<number>();
+          finalNodeAchievableCounts.set(nodeId, targetCounts);
+        }
+        for (const count of counts) {
+          targetCounts.add(count);
+        }
+      }
+      const nextPlayedEntries = new Set(current.playedEntries);
+      nextPlayedEntries.add(root);
+      for (const fragments of scene.roamFragmentSets.values()) {
+        enqueueGlobalState(nextPlayedEntries, fragments);
+        if (stateLimitExceeded) {
+          break;
+        }
+      }
+      if (stateLimitExceeded) {
+        break;
+      }
+    }
+  }
+
+  if (stateLimitExceeded) {
+    addIssue(
+      'storyGraph',
+      `剧情可达状态数超过上限 ${maxReachabilityStates}，已中止传播；请减少分支/碎片或拆分内容`,
+    );
+  }
+
+  // 碎片可获得性以实际可达路径上出现过的碎片为准（避免仅结构可达但被前置条件挡住）。
+  for (const fragment of content.fragments) {
+    if (!pathCollectedFragmentIds.has(fragment.id)) {
+      addIssue(
+        `fragments.${fragment.id}`,
+        `碎片不可获得：${fragment.id} 没有由任何实际可达路径发放`,
+      );
+    }
   }
 
   for (const [nodeId, endingChoices] of endingChoicesByNode) {
-    const statesAtNode = possibleFragmentSetsByNode.get(nodeId);
-    if (!statesAtNode) {
+    const achievableCountsSet = finalNodeAchievableCounts.get(nodeId);
+    if (!achievableCountsSet) {
       continue;
     }
-    const achievableCounts = [
-      ...new Set(
-        [...statesAtNode.values()].map((fragments) => fragments.size),
-      ),
-    ].sort((left, right) => left - right);
+    const achievableCounts = [...achievableCountsSet].sort(
+      (left, right) => left - right,
+    );
     let missingReported = false;
     let multipleReported = false;
     for (const count of achievableCounts) {
@@ -605,21 +744,8 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
     }
   }
 
-  const conditionallyReachableEndingIds = new Set<string>();
-  for (const info of endingChoiceTargets) {
-    const statesAtNode = possibleFragmentSetsByNode.get(info.sourceNodeId);
-    if (!statesAtNode) {
-      continue;
-    }
-    for (const fragments of statesAtNode.values()) {
-      if (prerequisiteSatisfied(info.choice.prerequisite, fragments.size)) {
-        conditionallyReachableEndingIds.add(info.endingNodeId);
-        break;
-      }
-    }
-  }
   for (const endingNode of endingNodes) {
-    if (!conditionallyReachableEndingIds.has(endingNode.id)) {
+    if (!reachableEndingIds.has(endingNode.id)) {
       addIssue(
         `storyNodes.${endingNode.id}`,
         `结局节点 ${endingNode.id} 在实际可达路径上没有可用入口选项`,
@@ -633,6 +759,7 @@ export function validateStoryGraph(content: StoryContent): StoryValidationIssue[
 export function validateStoryPackageData(
   manifestData: unknown,
   contentData: unknown,
+  options: StoryGraphValidationOptions = {},
 ): StoryValidationResult {
   const manifestResult = manifestSchema.safeParse(manifestData);
   const contentResult = storyContentSchema.safeParse(contentData);
@@ -683,7 +810,7 @@ export function validateStoryPackageData(
     storyChoices: contentResult.data.storyChoices,
   };
 
-  const graphIssues = validateStoryGraph(content);
+  const graphIssues = validateStoryGraph(content, options);
   if (graphIssues.length > 0) {
     return { ok: false, issues: graphIssues };
   }

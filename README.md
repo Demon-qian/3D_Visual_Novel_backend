@@ -10,6 +10,8 @@
   - 启停：`bash /mnt/d/MySQL/vn-instance/vn-mysql.sh start|stop|restart|status`
   - 健康检查、单元测试、`validate:story`、`build` 与 `verify` 不依赖 MySQL 启动；数据库迁移、`schema:check`、seed 与集成测试需要先启动该实例
 - `PASSWORD_HASH_ROUNDS`：bcrypt cost，整数 10–14，默认 `12`（见 `.env.example`）
+- `SEED_DEMO_ACCOUNT` / `SEED_DEMO_PASSWORD`：演示账号 seed 开关与密码；默认只在 development/test 启用，密码只从 env 读取（`.env.example` 仅提供开发默认示例 `VnDemo@2026`）
+- `ALLOW_TEST_DB_TRUNCATE`：集成测试清表护栏开关，默认 `false`；仅当测试库名不以 `_test` 结尾时才允许显式设为 `true`
 
 ## 常用命令
 
@@ -73,7 +75,7 @@ npm run validate:story                   # 校验 content/story
 npm run validate:story -- <内容目录>      # 校验指定目录
 ```
 
-校验使用 zod schema 检查 manifest、JSON 结构与按 `schemaVersion` 分派的布局 geometry（v1 的 building/collider 严格校验 `id`、`type: "box"`、`bounds`，未知/缺少字段拒绝），再执行剧情图校验：同一类型业务 ID 各自唯一（不同类型命名空间隔离）、触发区 ID 跨布局全局唯一、引用完整、触发区入口 1:1 且不作为选项目标、多入口可达 `story` 节点集合两两不相交、DAG、可达性、碎片可获得、按每个入口的碎片集合状态传播判定最终节点选项互斥与双结局条件可达等；失败时逐项列出问题并以非零退出。seed、`validate:story`、测试共用同一套 schema/校验器。
+校验使用 zod schema 检查 manifest、JSON 结构与按 `schemaVersion` 分派的布局 geometry（v1 的 building/collider 严格校验 `id`、`type: "box"`、`bounds`，未知/缺少字段拒绝），再执行剧情图校验：同一类型业务 ID 各自唯一（不同类型命名空间隔离）、触发区 ID 跨布局全局唯一、引用完整、触发区入口 1:1 且不作为选项目标、多入口可达 `story` 节点集合两两不相交、DAG、可达性、碎片可获得、全局可达状态传播（允许先游玩其他触发区获得碎片再进入依赖它的触发区；状态带最大数量上限并在超限时给出可诊断错误）判定最终节点选项互斥与双结局条件可达等；失败时逐项列出问题并以非零退出。seed、`validate:story`、测试共用同一套 schema/校验器。
 
 ## 内容与演示账号 seed
 
@@ -85,9 +87,11 @@ npm run seed:test   # 写 vn_game_test
 npm run seed -- --test
 ```
 
-- 在单个 MySQL 事务内导入内容与演示账号，任何失败整体回滚。
+- 在单个 MySQL 事务内执行：先做内容兼容守卫，再导入内容与演示账号；任何失败整体回滚。
+- 内容兼容守卫：读取旧 `save_snapshot`（`location_id`/`layout_version`/`current_node_id`/`ending_node_id` 及 `content_version`）与 `playthrough_choice_log`（`node_id`/`next_node_id`）引用；引用内容不在当前内容包且历史行 `content_version` 超出 `manifest.compatibleFromVersion ~ contentVersion` 兼容范围（或不存在）时拒绝 seed，避免旧存档继续游戏拿到不完整内容。
 - 按稳定业务 ID 幂等 upsert 5 张内容表；只在当前内容包中的行写入 `content_version = manifest.contentVersion`，保留的历史行不覆盖 `content_version`、不删除。
-- 演示账号：用户名 `demo_player`，密码 `VnDemo@2026`，仅用于课程演示（不是任何个人真实账号或复用密码）；数据库只保存 bcryptjs 生成的 `$2b$` 哈希（`PASSWORD_HASH_ROUNDS`，默认 12），不存明文；已存在时不重复创建、不覆盖已有密码哈希。
+- 演示账号：用户名 `demo_player`，密码只从 `SEED_DEMO_PASSWORD` 读取（`.env.example` 提供开发默认示例 `VnDemo@2026`，仅课程演示，不是任何个人真实账号或复用密码）；数据库只保存 bcryptjs 生成的 `$2b$` 哈希（`PASSWORD_HASH_ROUNDS`，默认 12），不存明文；已存在时不重复创建、不覆盖已有密码哈希。
+- 安全边界：默认只在 development/test 启用演示账号 seed（`SEED_DEMO_ACCOUNT` 未设置或为 `true`）；production 下 `SEED_DEMO_ACCOUNT=true` 会在环境变量校验阶段报错要求关闭，`SEED_DEMO_ACCOUNT=false`/留空时 seed 跳过演示账号（输出 `demoUser=skipped`）；显式传 `seedDemoAccount: true` 也会被拒绝。
 - 历史行与内容版本规则以 `docs/数据库设计.md` 第 6 节为准。
 
 ## 真实 MySQL 集成测试
@@ -97,8 +101,9 @@ npm run test:integration
 ```
 
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
-- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）与 seed 幂等/历史行保留/事务回滚/校验失败不写库。
-- 依赖业务接口的集成测试（版本冲突、归属、并发幂等、链路恢复等）在垂直切片落地后补充；CI 暂不接数据库，`test:integration` 不加入 `verify`。
+- 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
+- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）与 seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫/production 跳过或拒绝演示账号。
+- CI：`.github/workflows/ci.yml` 的 `integration` job 使用 `mysql:8.0` service 映射端口 `3308`，顺序为 `npm ci` → `cp .env.example .env` → `npm run migration:run:test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local`）。
 
 ## 后续阶段（尚未开始）
 
