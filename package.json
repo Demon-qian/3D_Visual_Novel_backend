@@ -12,7 +12,8 @@
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
-    "build": "nest build",
+    "clean": "node -e \"const fs=require('node:fs'); fs.rmSync('dist',{recursive:true,force:true}); for (const f of ['tsconfig.tsbuildinfo','tsconfig.build.tsbuildinfo']) fs.rmSync(f,{force:true});\"",
+    "build": "npm run clean && nest build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "jest --runInBand",
@@ -27,7 +28,9 @@
     "migration:revert": "npm run typeorm -- migration:revert",
     "migration:show": "npm run typeorm -- migration:show",
     "migration:run:test": "typeorm-ts-node-commonjs -d src/database/test-data-source.ts migration:run",
-    "verify": "npm run lint && npm run typecheck && npm run test && npm run build && npm run openapi:check"
+    "schema:check": "ts-node src/database/schema-check.ts",
+    "verify": "npm run lint && npm run typecheck && npm run test && npm run build && npm run openapi:check",
+    "verify:local": "npm run verify && npm run schema:check"
   },
   "dependencies": {
     "@nestjs/common": "11.2.14",

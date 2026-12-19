@@ -2,6 +2,7 @@ import {
   BadRequestException,
   HttpException,
   HttpStatus,
+  Logger,
   type ArgumentsHost,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -73,6 +74,14 @@ function runFilter(exception: unknown, requestId: string): CapturedResponse {
 }
 
 describe('AllExceptionsFilter', () => {
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('returns unified body for HttpException', () => {
     const result = runFilter(new HttpException('资源不存在', HttpStatus.NOT_FOUND), 'req-12345678');
 

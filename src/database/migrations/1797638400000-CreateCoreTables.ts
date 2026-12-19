@@ -132,6 +132,12 @@ export class CreateCoreTables1797638400000 implements MigrationInterface {
     );
 
     await queryRunner.query(
+      `INSERT INTO \`typeorm_metadata\` (\`type\`, \`database\`, \`schema\`, \`table\`, \`name\`, \`value\`)
+       VALUES ('GENERATED_COLUMN', NULL, DATABASE(), 'playthrough', 'active_slot', ?)`,
+      [`IF(\`status\` = 'active', 1, NULL)`],
+    );
+
+    await queryRunner.query(
       `CREATE TABLE \`playthrough_fragment\` (
         \`playthrough_id\` BIGINT UNSIGNED NOT NULL,
         \`fragment_id\` VARCHAR(64) NOT NULL,
@@ -157,6 +163,7 @@ export class CreateCoreTables1797638400000 implements MigrationInterface {
         \`choice_id\` VARCHAR(64) NOT NULL,
         \`next_node_id\` VARCHAR(64) NULL,
         \`result_version\` INT UNSIGNED NOT NULL,
+        \`response_schema_version\` INT UNSIGNED NOT NULL,
         \`result_json\` JSON NOT NULL,
         \`created_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`id\`),
@@ -167,7 +174,8 @@ export class CreateCoreTables1797638400000 implements MigrationInterface {
         KEY \`idx_choice_log_node_id\` (\`node_id\`),
         KEY \`idx_choice_log_next_node_id\` (\`next_node_id\`),
         CONSTRAINT \`chk_choice_log_idempotency_length\` CHECK (CHAR_LENGTH(idempotency_key) BETWEEN 1 AND 64),
-        CONSTRAINT \`chk_choice_log_request_hash_length\` CHECK (CHAR_LENGTH(request_hash) = 64),
+        CONSTRAINT \`chk_choice_log_request_hash_format\` CHECK (request_hash REGEXP '^[0-9a-f]{64}$'),
+        CONSTRAINT \`chk_choice_log_response_schema_version\` CHECK (response_schema_version >= 1),
         CONSTRAINT \`fk_choice_log_user\` FOREIGN KEY (\`user_id\`) REFERENCES \`user\` (\`id\`) ON DELETE RESTRICT ON UPDATE RESTRICT,
         CONSTRAINT \`fk_choice_log_playthrough_user\` FOREIGN KEY (\`playthrough_id\`, \`user_id\`) REFERENCES \`playthrough\` (\`id\`, \`user_id\`) ON DELETE CASCADE ON UPDATE RESTRICT,
         CONSTRAINT \`fk_choice_log_node\` FOREIGN KEY (\`node_id\`) REFERENCES \`story_node\` (\`id\`) ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -205,6 +213,9 @@ export class CreateCoreTables1797638400000 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(
+      `DELETE FROM \`typeorm_metadata\` WHERE \`type\` = 'GENERATED_COLUMN' AND \`schema\` = DATABASE() AND \`table\` = 'playthrough' AND \`name\` = 'active_slot'`,
+    );
     await queryRunner.query('DROP TABLE IF EXISTS `save_snapshot`');
     await queryRunner.query('DROP TABLE IF EXISTS `playthrough_choice_log`');
     await queryRunner.query('DROP TABLE IF EXISTS `playthrough_fragment`');

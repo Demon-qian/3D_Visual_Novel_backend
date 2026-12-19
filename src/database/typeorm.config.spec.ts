@@ -1,5 +1,13 @@
+import 'reflect-metadata';
+import { DataSource } from 'typeorm';
 import { validateEnv } from '../config/env';
 import { buildDataSourceOptions } from './typeorm.config';
+
+class MetadataTestDataSource extends DataSource {
+  public async prepareMetadata(): Promise<void> {
+    await this.buildMetadatas();
+  }
+}
 
 const env = validateEnv({
   NODE_ENV: 'test',
@@ -63,5 +71,13 @@ describe('buildDataSourceOptions', () => {
       'StoryNodeEntity',
       'UserEntity',
     ]);
+  });
+
+  it('builds metadata for all ten entities without connecting to MySQL', async () => {
+    const dataSource = new MetadataTestDataSource(buildDataSourceOptions(env));
+
+    await dataSource.prepareMetadata();
+
+    expect(dataSource.entityMetadatas).toHaveLength(10);
   });
 });

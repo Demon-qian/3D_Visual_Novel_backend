@@ -15,12 +15,15 @@
 ```bash
 npm ci
 npm run start:dev     # 开发模式
-npm run build         # 构建到 dist/
+npm run clean         # 删除 dist/ 与 *.tsbuildinfo
+npm run build         # 先 clean 再构建到 dist/
 npm run start:prod    # 运行构建产物
 npm run lint
 npm run typecheck
 npm run test
-npm run verify        # lint + typecheck + test + build + openapi:check
+npm run schema:check  # 校验实体与当前库 schema 一致（需先启动本机 MySQL）
+npm run verify        # lint + typecheck + test + build + openapi:check（不依赖 MySQL）
+npm run verify:local  # verify + schema:check（本地完整验证，CI 暂不接数据库）
 ```
 
 ## OpenAPI 契约
@@ -42,7 +45,9 @@ npm run migration:generate -- src/database/migrations/<name>
 npm run migration:run:test   # 测试库 vn_game_test
 ```
 
-`DB_SYNCHRONIZE` 固定为 `false`，建表只能走 TypeORM migration。当前初始 migration 为 `src/database/migrations/1797638400000-CreateCoreTables.ts`，表结构、兼容规则与认证 env 设计基线见 `docs/数据库设计.md`。
+`DB_SYNCHRONIZE` 固定为 `false`，建表只能走 TypeORM migration。当前初始 migration 为 `src/database/migrations/1797638400000-CreateCoreTables.ts`，物理库包含 10 张业务表以及 TypeORM 基础设施表 `migrations`、`typeorm_metadata`；表结构、兼容规则与认证 env 设计基线见 `docs/数据库设计.md`。
+
+迁移后运行 `npm run schema:check`，实体与数据库 schema 有漂移时会非零退出；该命令与 `verify:local` 需要本机 MySQL 已启动，不加入不依赖数据库的 `verify`/CI。
 
 ## 本轮未实现（命令入口会明确失败，不冒充通过）
 

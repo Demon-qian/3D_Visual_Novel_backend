@@ -28,8 +28,12 @@ import { PlaythroughEntity } from './playthrough.entity';
   'CHAR_LENGTH(idempotency_key) BETWEEN 1 AND 64',
 )
 @Check(
-  'chk_choice_log_request_hash_length',
-  'CHAR_LENGTH(request_hash) = 64',
+  'chk_choice_log_request_hash_format',
+  `request_hash REGEXP '^[0-9a-f]{64}$'`,
+)
+@Check(
+  'chk_choice_log_response_schema_version',
+  'response_schema_version >= 1',
 )
 export class PlaythroughChoiceLogEntity {
   @PrimaryGeneratedColumn({ name: 'id', type: 'bigint', unsigned: true })
@@ -70,6 +74,9 @@ export class PlaythroughChoiceLogEntity {
 
   @Column({ name: 'result_version', type: 'int', unsigned: true })
   resultVersion!: number;
+
+  @Column({ name: 'response_schema_version', type: 'int', unsigned: true })
+  responseSchemaVersion!: number;
 
   @Column({ name: 'result_json', type: 'json' })
   resultJson!: Record<string, unknown>;
