@@ -78,6 +78,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - 认证：`POST /api/auth/login`（bcrypt 校验、不存在用户也执行固定 dummy bcrypt、进程内限流预占/失败退避、cost 低于配置时重哈希）、`GET /api/auth/session`、`POST /api/auth/logout`（需 CSRF）。会话使用 HttpOnly + Secure + SameSite 的 HMAC 签名无状态 Cookie（`SESSION_SECRET_PREVIOUS` 支持轮换验签），同时签发非 HttpOnly 的 CSRF Cookie，写请求通过 `X-CSRF-Token` 双提交校验；`/api/auth/**` 响应带 `Cache-Control: no-store`，5xx 对外统一“服务器内部错误”。
 - 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 从 DTO `playthroughId` / 路径参数校验归属，Service 再二次校验；ended 存档返回 422 `INVALID_STATE`，无任何 playthrough 才返回 404；进度接口按会话用户校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
 - 地点列表：`GET /api/locations`（需登录）按 `sortOrder` 升序返回全部地点，供大厅/漫游层做地点切换。
+- 进度与图鉴：`GET /api/playthroughs/current/progress`（需登录）返回全量碎片收集状态、各地点当前布局触发区完成状态与到访状态（无存档返回空骨架），用于大厅图鉴展示。
 - 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复；事实源与 checkpoint 在同一 REPEATABLE READ 只读事务读取）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。三个写 DTO 均显式携带 `playthroughId`，Service 按该 ID 行锁推进，`request_hash` 也纳入 `playthroughId`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；三个写事务在修改前统一校验 checkpoint 兼容性/一致性/布局兼容；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`），同 user + 同 playthroughId + 同键 + 同 body 才重放；playthroughId 不同或 body 不同返回 409 `IDEMPOTENCY_CONFLICT`，唯一键/死锁有限重试。
 - 领域边界：`auth` 会话与归属；`location` 只读地点/布局并做布局兼容判断；`story` 只读内容并暴露可见节点/选项（前置条件单点实现）；`playthrough` 为进度唯一事实源，负责事务/乐观锁/幂等/碎片/快照编排；`save` 只读写 checkpoint 与快照构造/一致性校验。
 
@@ -132,7 +133,7 @@ npm run test:integration
 
 - 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫与历史唯一键守卫，写入改为按主键 `save()`。
 - 内容状态：`content/story` 已扩展至 v2.1.0（3 地点、5 触发区、5 碎片、26 节点、21 选项、双结局），三个地点布局均带程序化几何（图书馆 `layout_library_v3`，旧教学楼/天台 v2）；`validate:story` 额外校验出生点无遮挡与触发区可达；v1 存档可在 v2 内容下无损继续（旧布局行保留、`compatibleFromVersion=1`）。
-- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；前端图鉴未开始。
-- 后续阶段：大厅进度/图鉴、阶段四认证安全加固与旧存档兼容迁移。
+- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；大厅已展示碎片图鉴与各地点探索进度（`GET /api/playthroughs/current/progress`）。
+- 后续阶段：阶段四认证安全加固与旧存档兼容迁移。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

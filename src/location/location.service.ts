@@ -48,6 +48,25 @@ export class LocationService {
     );
   }
 
+  async listLocationsWithLayout(
+    manager?: EntityManager,
+  ): Promise<LocationWithLayout[]> {
+    const locations = await this.repository.list(manager);
+    const results: LocationWithLayout[] = [];
+    for (const location of locations) {
+      const layout = await this.repository.findCurrentLayout(location.id, manager);
+      if (!layout) {
+        throw new DomainException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'DATA_INTEGRITY_ERROR',
+          `地点 ${location.id} 缺少场景布局`,
+        );
+      }
+      results.push(this.compose(location, layout));
+    }
+    return results;
+  }
+
   async getLocationWithCurrentLayout(
     locationId: string,
     manager?: EntityManager,

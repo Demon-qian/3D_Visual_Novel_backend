@@ -151,6 +151,7 @@ function createHarness() {
     findChoice: jest.fn(),
     getVisibleChoices: jest.fn(),
     getFragments: jest.fn(),
+    listFragments: jest.fn(),
     evaluatePrerequisite: jest.fn(),
     toNodeView: jest.fn((node: StoryNodeEntity) => ({
       id: node.id,
@@ -163,6 +164,7 @@ function createHarness() {
   const locationService = {
     getFirstLocationWithLayout: jest.fn(),
     getLocationWithCurrentLayout: jest.fn(),
+    listLocationsWithLayout: jest.fn(),
     assertSnapshotLayoutCompatible: jest.fn(),
   };
   const saveService = {
@@ -170,6 +172,7 @@ function createHarness() {
     getLatest: jest.fn(),
     assertSnapshotCompatible: jest.fn(),
     assertSnapshotMatchesState: jest.fn(),
+    getVisitedLocationIds: jest.fn(),
   };
   const transactionRunner = {
     run: jest.fn((work: (manager: EntityManager) => Promise<unknown>) =>
@@ -209,6 +212,12 @@ function createHarness() {
     ),
   );
   storyService.evaluatePrerequisite.mockReturnValue(true);
+  storyService.listFragments.mockResolvedValue([
+    { id: 'frag_a', name: '碎片 A', description: null, sortOrder: 1 },
+    { id: 'frag_b', name: '碎片 B', description: null, sortOrder: 2 },
+  ]);
+  locationService.listLocationsWithLayout.mockResolvedValue([locationData]);
+  saveService.getVisitedLocationIds.mockResolvedValue([]);
   locationService.getFirstLocationWithLayout.mockResolvedValue(locationData);
   locationService.getLocationWithCurrentLayout.mockResolvedValue(locationData);
   saveService.createCheckpoint.mockResolvedValue({});
@@ -626,6 +635,150 @@ describe('PlaythroughService', () => {
       const firstCheckpoint = checkpointCalls[0] ?? Number.MAX_SAFE_INTEGER;
       return firstLog < firstCheckpoint;
     }
+  });
+
+  describe('getProgress', () => {
+    it('returns an empty collection skeleton when the player has no playthrough', async () => {
+      const { service, repository, saveService } = createHarness();
+      repository.findCurrentByUserId.mockResolvedValue(null);
+
+      const progress = await service.getProgress('u1');
+
+      expect(progress).toMatchObject({
+        hasActivePlaythrough: false,
+        playthroughId: null,
+        status: null,
+        currentLocationId: null,
+        collectedFragmentCount: 0,
+        totalFragmentCount: 2,
+      });
+      expect(progress.fragments.map((fragment) => fragment.collected)).toEqual([
+        false,
+        false,
+      ]);
+      expect(progress.locations[0]).toMatchObject({
+        id: 'loc_library',
+        visited: false,
+        completedZones: 0,
+        totalZones: 1,
+      });
+      expect(saveService.getLatest).not.toHaveBeenCalled();
+    });
+
+    it('marks collected fragments, completed zones and visited locations', async () => {
+      const { service, repository, storyService, locationService, saveService } =
+        createHarness();
+      const playthrough = makePlaythrough({ id: '7', version: 4 });
+      repository.findCurrentByUserId.mockResolvedValue(playthrough);
+      repository.findConsumedNodeIds.mockResolvedValue(['node_library_01']);
+      repository.findFragmentIds.mockResolvedValue(['frag_a']);
+      saveService.getLatest.mockResolvedValue({
+        id: '4',
+        playthroughId: '7',
+        version: 4,
+        schemaVersion: 1,
+        contentVersion: '2.1.0',
+        status: 'active',
+        locationId: 'loc_library',
+        layoutVersion: 3,
+        currentNodeId: null,
+        endingNodeId: null,
+        snapshotJson: {},
+      });
+      saveService.getVisitedLocationIds.mockResolvedValue(['loc_old_building']);
+      locationService.listLocationsWithLayout.mockResolvedValue([
+        locationData,
+        {
+          location: {
+            id: 'loc_old_building',
+            name: '旧教学楼',
+            description: null,
+          },
+          layout: {
+            ...locationData.layout,
+            id: 'layout_loc_old_building_v2',
+            locationId: 'loc_old_building',
+            layoutVersion: 2,
+            triggerZones: [],
+          },
+        },
+      ]);
+
+      const progress = await service.getProgress('u1');
+
+      expect(progress).toMatchObject({
+        hasActivePlaythrough: true,
+        playthroughId: '7',
+        status: 'active',
+        currentLocationId: 'loc_library',
+        collectedFragmentCount: 1,
+        totalFragmentCount: 2,
+      });
+      expect(
+        progress.fragments.map((fragment) => [fragment.id, fragment.collected]),
+      ).toEqual([
+        ['frag_a', true],
+        ['frag_b', false],
+      ]);
+      expect(progress.locations).toEqual([
+        expect.objectContaining({
+          id: 'loc_library',
+          visited: true,
+          completedZones: 1,
+          totalZones: 1,
+          zones: [
+            expect.objectContaining({
+              id: 'zone_library_notice',
+              completed: true,
+            }),
+          ],
+        }),
+        expect.objectContaining({
+          id: 'loc_old_building',
+          visited: true,
+          completedZones: 0,
+          totalZones: 0,
+        }),
+      ]);
+      expect(storyService.listFragments).toHaveBeenCalledTimes(1);
+      expect(repository.findFragmentIds).toHaveBeenCalledWith(
+        '7',
+        expect.anything(),
+      );
+    });
+
+    it('reports only the current location as visited when no other checkpoint mentions a location', async () => {
+      const { service, repository, saveService } = createHarness();
+      const ended = makePlaythrough({
+        status: 'ended',
+        endingNodeId: 'ending_library_normal',
+        version: 8,
+      });
+      repository.findCurrentByUserId.mockResolvedValue(ended);
+      saveService.getLatest.mockResolvedValue({
+        id: '8',
+        playthroughId: '1',
+        version: 8,
+        schemaVersion: 1,
+        contentVersion: '2.1.0',
+        status: 'ended',
+        locationId: 'loc_library',
+        layoutVersion: 3,
+        currentNodeId: null,
+        endingNodeId: 'ending_library_normal',
+        snapshotJson: {},
+      });
+      const progress = await service.getProgress('u1');
+
+      expect(progress).toMatchObject({
+        hasActivePlaythrough: false,
+        status: 'ended',
+      });
+      expect(progress.locations[0]).toMatchObject({
+        id: 'loc_library',
+        visited: true,
+      });
+    });
   });
 
   describe('getCurrent', () => {

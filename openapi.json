@@ -390,6 +390,69 @@
         ]
       }
     },
+    "/api/playthroughs/current/progress": {
+      "get": {
+        "description": "基于当前存档（active 优先，否则最近 ended）的事实源返回全量碎片收集状态、各地点当前布局触发区完成状态与到访状态；无存档时返回未收集/未到访骨架。",
+        "operationId": "PlaythroughController_getProgress",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaythroughProgressDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "存档归属不匹配（PLAYTHROUGH_FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "存档/布局兼容失败（SAVE_SCHEMA_UNSUPPORTED / SAVE_CONTENT_INCOMPATIBLE / LAYOUT_INCOMPATIBLE / LAYOUT_SCHEMA_UNSUPPORTED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "checkpoint 与事实源不一致（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "获取当前玩家的进度与碎片图鉴",
+        "tags": [
+          "playthroughs"
+        ]
+      }
+    },
     "/api/playthroughs/enter-location": {
       "post": {
         "description": "需要 active 且 current_node_id 为空；成功后写入新 checkpoint，重复进入同一地点按幂等无操作返回。",
@@ -1251,6 +1314,183 @@
         "required": [
           "hasActivePlaythrough",
           "playthrough"
+        ]
+      },
+      "ProgressFragmentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "frag_library_notice"
+          },
+          "name": {
+            "type": "string",
+            "example": "褪色社团海报"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 1
+          },
+          "collected": {
+            "type": "boolean",
+            "example": false,
+            "description": "当前玩家是否已收集该碎片"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "sortOrder",
+          "collected"
+        ]
+      },
+      "ProgressZoneDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "zone_library_notice"
+          },
+          "prompt": {
+            "type": "string",
+            "example": "查看公告栏"
+          },
+          "entryNodeId": {
+            "type": "string",
+            "example": "node_library_01"
+          },
+          "completedNodeId": {
+            "type": "string",
+            "example": "node_library_done"
+          },
+          "completed": {
+            "type": "boolean",
+            "example": false,
+            "description": "当前玩家是否已完成该触发区（入口节点已被消耗）"
+          }
+        },
+        "required": [
+          "id",
+          "prompt",
+          "entryNodeId",
+          "completedNodeId",
+          "completed"
+        ]
+      },
+      "ProgressLocationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "loc_library"
+          },
+          "name": {
+            "type": "string",
+            "example": "图书馆"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "visited": {
+            "type": "boolean",
+            "example": true,
+            "description": "当前玩家是否到访过该地点（当前所在地点或历史 checkpoint 中出现过）"
+          },
+          "completedZones": {
+            "type": "number",
+            "example": 0,
+            "description": "已完成的触发区数量"
+          },
+          "totalZones": {
+            "type": "number",
+            "example": 1,
+            "description": "当前布局的触发区总数"
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgressZoneDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "visited",
+          "completedZones",
+          "totalZones",
+          "zones"
+        ]
+      },
+      "PlaythroughProgressDto": {
+        "type": "object",
+        "properties": {
+          "hasActivePlaythrough": {
+            "type": "boolean",
+            "example": true,
+            "description": "是否存在 active 存档（ended 存档仍会返回其进度用于图鉴展示）"
+          },
+          "playthroughId": {
+            "type": "string",
+            "nullable": true,
+            "example": "1"
+          },
+          "status": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "active",
+              "ended",
+              null
+            ],
+            "example": "active"
+          },
+          "currentLocationId": {
+            "type": "string",
+            "nullable": true,
+            "example": "loc_library"
+          },
+          "collectedFragmentCount": {
+            "type": "number",
+            "example": 0,
+            "description": "已收集碎片数量"
+          },
+          "totalFragmentCount": {
+            "type": "number",
+            "example": 5,
+            "description": "内容包中的碎片总数"
+          },
+          "fragments": {
+            "description": "全量碎片图鉴（含未收集项，便于前端展示）",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgressFragmentDto"
+            }
+          },
+          "locations": {
+            "description": "全部地点及其当前布局触发区的完成状态",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgressLocationDto"
+            }
+          }
+        },
+        "required": [
+          "hasActivePlaythrough",
+          "playthroughId",
+          "status",
+          "currentLocationId",
+          "collectedFragmentCount",
+          "totalFragmentCount",
+          "fragments",
+          "locations"
         ]
       },
       "EnterLocationDto": {

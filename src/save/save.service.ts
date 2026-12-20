@@ -94,6 +94,13 @@ export class SaveService {
     });
   }
 
+  async getVisitedLocationIds(
+    playthroughId: string,
+    manager?: EntityManager,
+  ): Promise<string[]> {
+    return this.repository.findDistinctLocationIds(playthroughId, manager);
+  }
+
   getLatest(
     playthroughId: string,
     manager?: EntityManager,

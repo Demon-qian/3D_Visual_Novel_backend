@@ -87,6 +87,11 @@ export class StoryService {
       .map((choice) => this.toChoiceView(choice));
   }
 
+  async listFragments(manager?: EntityManager): Promise<FragmentView[]> {
+    const fragments = await this.repository.findAllFragments(manager);
+    return fragments.map((fragment) => this.toFragmentView(fragment));
+  }
+
   async getFragments(
     ids: readonly string[],
     manager?: EntityManager,

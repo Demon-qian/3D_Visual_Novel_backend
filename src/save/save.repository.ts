@@ -37,6 +37,18 @@ export class SaveRepository {
     });
   }
 
+  async findDistinctLocationIds(
+    playthroughId: string,
+    manager?: EntityManager,
+  ): Promise<string[]> {
+    const rows = await this.repository(manager)
+      .createQueryBuilder('snapshot')
+      .select('DISTINCT snapshot.locationId', 'locationId')
+      .where('snapshot.playthroughId = :playthroughId', { playthroughId })
+      .getRawMany<{ locationId: string }>();
+    return rows.map((row) => row.locationId);
+  }
+
   insert(
     manager: EntityManager,
     input: SnapshotWriteInput,

@@ -25,6 +25,7 @@ import {
   CurrentPlaythroughResponseDto,
   PlaythroughStateDto,
 } from './dto/playthrough-response.dto';
+import { PlaythroughProgressDto } from './dto/progress-response.dto';
 import { SubmitChoiceDto } from './dto/submit-choice.dto';
 import { PlaythroughOwnershipGuard } from './playthrough-ownership.guard';
 import { PlaythroughService } from './playthrough.service';
@@ -105,6 +106,41 @@ export class PlaythroughController {
     @CurrentUser() user: SessionUser,
   ): Promise<CurrentPlaythroughResponseDto> {
     return this.playthroughService.getCurrent(user.id);
+  }
+
+  @Get('current/progress')
+  @UseGuards(RequireAuthGuard)
+  @ApiOperation({
+    summary: '获取当前玩家的进度与碎片图鉴',
+    description:
+      '基于当前存档（active 优先，否则最近 ended）的事实源返回全量碎片收集状态、各地点当前布局触发区完成状态与到访状态；无存档时返回未收集/未到访骨架。',
+  })
+  @ApiOkResponse({ type: PlaythroughProgressDto })
+  @ApiResponse({
+    status: 401,
+    type: ErrorResponseDto,
+    description: '未认证（UNAUTHENTICATED）',
+  })
+  @ApiResponse({
+    status: 403,
+    type: ErrorResponseDto,
+    description: '存档归属不匹配（PLAYTHROUGH_FORBIDDEN）',
+  })
+  @ApiResponse({
+    status: 409,
+    type: ErrorResponseDto,
+    description:
+      '存档/布局兼容失败（SAVE_SCHEMA_UNSUPPORTED / SAVE_CONTENT_INCOMPATIBLE / LAYOUT_INCOMPATIBLE / LAYOUT_SCHEMA_UNSUPPORTED）',
+  })
+  @ApiResponse({
+    status: 500,
+    type: ErrorResponseDto,
+    description: 'checkpoint 与事实源不一致（DATA_INTEGRITY_ERROR）',
+  })
+  getProgress(
+    @CurrentUser() user: SessionUser,
+  ): Promise<PlaythroughProgressDto> {
+    return this.playthroughService.getProgress(user.id);
   }
 
   @Post('enter-location')

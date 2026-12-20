@@ -49,6 +49,13 @@ export class StoryRepository {
     });
   }
 
+  findAllFragments(manager?: EntityManager): Promise<FragmentEntity[]> {
+    const repo = manager
+      ? manager.getRepository(FragmentEntity)
+      : this.fragments;
+    return repo.find({ order: { sortOrder: 'ASC' } });
+  }
+
   findFragmentsByIds(
     ids: readonly string[],
     manager?: EntityManager,

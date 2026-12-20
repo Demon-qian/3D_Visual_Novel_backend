@@ -20,6 +20,11 @@ import {
   CurrentPlaythroughResponseDto,
   PlaythroughStateDto,
 } from './dto/playthrough-response.dto';
+import {
+  PlaythroughProgressDto,
+  ProgressFragmentDto,
+  ProgressLocationDto,
+} from './dto/progress-response.dto';
 import { SubmitChoiceDto } from './dto/submit-choice.dto';
 import { PlaythroughChoiceLogEntity } from './entities/playthrough-choice-log.entity';
 import { PlaythroughEntity } from './entities/playthrough.entity';
@@ -125,6 +130,97 @@ export class PlaythroughService {
       return {
         hasActivePlaythrough: playthrough.status === 'active',
         playthrough: state,
+      };
+    });
+  }
+
+  /**
+   * 探索进度与碎片图鉴：基于当前（active 优先，否则最近 ended）存档的事实源
+   * （playthrough / playthrough_fragment / playthrough_choice_log）与 checkpoint 校验，
+   * 不修改任何状态。无存档时返回全未收集/未到访的图鉴骨架。
+   */
+  async getProgress(userId: string): Promise<PlaythroughProgressDto> {
+    return this.transactionRunner.runReadOnly(async (manager) => {
+      const playthrough = await this.repository.findCurrentByUserId(
+        userId,
+        manager,
+      );
+      const fragments = await this.storyService.listFragments(manager);
+      const locations =
+        await this.locationService.listLocationsWithLayout(manager);
+      if (!playthrough) {
+        return {
+          hasActivePlaythrough: false,
+          playthroughId: null,
+          status: null,
+          currentLocationId: null,
+          collectedFragmentCount: 0,
+          totalFragmentCount: fragments.length,
+          fragments: fragments.map((fragment) => ({
+            ...fragment,
+            collected: false,
+          })),
+          locations: locations.map((entry) => ({
+            ...entry.location,
+            visited: false,
+            completedZones: 0,
+            totalZones: entry.layout.triggerZones.length,
+            zones: entry.layout.triggerZones.map((zone) => ({
+              id: zone.id,
+              prompt: zone.prompt,
+              entryNodeId: zone.entryNodeId,
+              completedNodeId: zone.completedNodeId,
+              completed: false,
+            })),
+          })),
+        };
+      }
+      this.assertOwnership(playthrough, userId);
+      const checkpoint = await this.assertWritableCheckpoint(
+        playthrough,
+        manager,
+      );
+      const collectedFragmentIds = new Set(checkpoint.fragmentIds);
+      const consumedNodeIds = new Set(checkpoint.consumedNodeIds);
+      const visitedLocationIds = new Set(
+        await this.saveService.getVisitedLocationIds(playthrough.id, manager),
+      );
+      visitedLocationIds.add(playthrough.currentLocationId);
+      const progressFragments: ProgressFragmentDto[] = fragments.map(
+        (fragment) => ({
+          ...fragment,
+          collected: collectedFragmentIds.has(fragment.id),
+        }),
+      );
+      const progressLocations: ProgressLocationDto[] = locations.map(
+        (entry) => {
+          const zones = entry.layout.triggerZones.map((zone) => ({
+            id: zone.id,
+            prompt: zone.prompt,
+            entryNodeId: zone.entryNodeId,
+            completedNodeId: zone.completedNodeId,
+            completed: consumedNodeIds.has(zone.entryNodeId),
+          }));
+          return {
+            ...entry.location,
+            visited: visitedLocationIds.has(entry.location.id),
+            completedZones: zones.filter((zone) => zone.completed).length,
+            totalZones: zones.length,
+            zones,
+          };
+        },
+      );
+      return {
+        hasActivePlaythrough: playthrough.status === 'active',
+        playthroughId: playthrough.id,
+        status: playthrough.status,
+        currentLocationId: playthrough.currentLocationId,
+        collectedFragmentCount: progressFragments.filter(
+          (fragment) => fragment.collected,
+        ).length,
+        totalFragmentCount: progressFragments.length,
+        fragments: progressFragments,
+        locations: progressLocations,
       };
     });
   }

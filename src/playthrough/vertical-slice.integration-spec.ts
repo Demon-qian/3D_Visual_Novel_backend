@@ -414,6 +414,33 @@ describe('vertical slice (real MySQL)', () => {
     expect(conflict.status).toBe(409);
     expect(conflict.body).toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
 
+    const earlyProgress = await request(server)
+      .get('/api/playthroughs/current/progress')
+      .set('Cookie', auth.cookieHeader);
+    expect(earlyProgress.status).toBe(200);
+    expect(earlyProgress.body).toMatchObject({
+      hasActivePlaythrough: true,
+      status: 'active',
+      currentLocationId: 'loc_library',
+      collectedFragmentCount: 1,
+      totalFragmentCount: 5,
+    });
+    expect(
+      (
+        earlyProgress.body as {
+          locations: { id: string; visited: boolean; completedZones: number }[];
+        }
+      ).locations.map((location) => [
+        location.id,
+        location.visited,
+        location.completedZones,
+      ]),
+    ).toEqual([
+      ['loc_library', true, 1],
+      ['loc_old_building', false, 0],
+      ['loc_rooftop', false, 0],
+    ]);
+
     const recovered = await request(server)
       .get('/api/playthroughs/current')
       .set('Cookie', auth.cookieHeader);
@@ -568,6 +595,51 @@ describe('vertical slice (real MySQL)', () => {
         visibleChoices: [],
       },
     });
+
+    const progress = await request(server)
+      .get('/api/playthroughs/current/progress')
+      .set('Cookie', auth.cookieHeader);
+    expect(progress.status).toBe(200);
+    const progressBody = progress.body as {
+      hasActivePlaythrough: boolean;
+      status: string;
+      collectedFragmentCount: number;
+      totalFragmentCount: number;
+      fragments: { id: string; collected: boolean }[];
+      locations: {
+        id: string;
+        visited: boolean;
+        completedZones: number;
+        totalZones: number;
+        zones: { id: string; completed: boolean }[];
+      }[];
+    };
+    expect(progressBody.hasActivePlaythrough).toBe(false);
+    expect(progressBody.status).toBe('ended');
+    expect(progressBody).toMatchObject({
+      collectedFragmentCount: 5,
+      totalFragmentCount: 5,
+    });
+    expect(progressBody.fragments.every((fragment) => fragment.collected)).toBe(
+      true,
+    );
+    expect(
+      progressBody.locations.map((location) => [
+        location.id,
+        location.visited,
+        location.completedZones,
+        location.totalZones,
+      ]),
+    ).toEqual([
+      ['loc_library', true, 1, 1],
+      ['loc_old_building', true, 2, 2],
+      ['loc_rooftop', true, 2, 2],
+    ]);
+    expect(
+      progressBody.locations.every((location) =>
+        location.zones.every((zone) => zone.completed),
+      ),
+    ).toBe(true);
   });
 
   it('only advances once under concurrent choice submissions', async () => {

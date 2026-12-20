@@ -150,6 +150,12 @@ describe('engineering baseline (e2e)', () => {
     expect(createNew.body).toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 
+  it('protected progress endpoint returns 401 UNAUTHENTICATED without session', async () => {
+    const progress = await request(server).get('/api/playthroughs/current/progress');
+    expect(progress.status).toBe(401);
+    expect(progress.body).toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
   it('login validates body and rejects wrong credentials', async () => {
     const invalid = await request(server).post('/api/auth/login').send({});
     expect(invalid.status).toBe(400);
