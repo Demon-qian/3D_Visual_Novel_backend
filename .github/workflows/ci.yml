@@ -29,7 +29,12 @@ jobs:
         run: npm ci
 
       - name: Prepare local environment file
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          # .env.example 的 SESSION_SECRET 是占位值，环境校验会在任何环境拒绝占位值；
+          # CI 注入随机高熵密钥，不改变“占位值必须拒绝”的安全规则。
+          SECRET=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=${SECRET}|" .env
 
       - name: Verify
         run: npm run verify
@@ -79,7 +84,12 @@ jobs:
         run: npm ci
 
       - name: Prepare local environment file
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          # .env.example 的 SESSION_SECRET 是占位值，环境校验会在任何环境拒绝占位值；
+          # CI 注入随机高熵密钥，不改变“占位值必须拒绝”的安全规则。
+          SECRET=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=${SECRET}|" .env
 
       - name: Run test database migrations
         run: npm run migration:run:test

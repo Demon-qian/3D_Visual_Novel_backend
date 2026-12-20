@@ -129,7 +129,7 @@ npm run test:integration
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
 - 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion`、历史行占用唯一键时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、跨地点收集碎片达成真结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
-- CI：`.github/workflows/ci.yml` 的 `integration` job 使用 `mysql:8.0` service 映射端口 `3308`，顺序为 `npm ci` → `cp .env.example .env` → `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
+- CI：`.github/workflows/ci.yml` 的 `verify` / `integration` job 均先 `cp .env.example .env` 并用 `node -e crypto.randomBytes` 生成随机 `SESSION_SECRET` 覆盖 `.env` 中的占位值（占位密钥在任何环境都会被环境校验拒绝），再执行 `npm run verify` 与 `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
 
 ## 已完成状态与后续阶段
 
