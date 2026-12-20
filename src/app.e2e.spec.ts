@@ -103,6 +103,35 @@ describe('engineering baseline (e2e)', () => {
     });
   });
 
+  it('sets baseline security headers on API responses', async () => {
+    const response = await request(server).get('/api/health');
+
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['x-frame-options']).toBe('DENY');
+    expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(response.headers['permissions-policy']).toContain('camera=()');
+  });
+
+  it('rejects write requests from a foreign Origin or Referer with 403 ORIGIN_FORBIDDEN', async () => {
+    const foreignOrigin = await request(server)
+      .post('/api/auth/logout')
+      .set('Origin', 'https://evil.example');
+    expect(foreignOrigin.status).toBe(403);
+    expect(foreignOrigin.body).toMatchObject({ code: 'ORIGIN_FORBIDDEN' });
+
+    const foreignReferer = await request(server)
+      .post('/api/auth/logout')
+      .set('Referer', 'https://evil.example/page');
+    expect(foreignReferer.status).toBe(403);
+    expect(foreignReferer.body).toMatchObject({ code: 'ORIGIN_FORBIDDEN' });
+
+    const allowedOrigin = await request(server)
+      .post('/api/auth/logout')
+      .set('Origin', 'http://localhost:5173');
+    expect(allowedOrigin.status).toBe(403);
+    expect(allowedOrigin.body).toMatchObject({ code: 'CSRF_INVALID' });
+  });
+
   it('GET /api/health/ready returns 503 SERVICE_UNAVAILABLE when DataSource is not initialized', async () => {
     const response = await request(server).get('/api/health/ready');
 
@@ -209,6 +238,13 @@ describe('engineering baseline (e2e)', () => {
       .set('Cookie', cookieHeader);
     expect(missingCsrf.status).toBe(403);
     expect(missingCsrf.body).toMatchObject({ code: 'CSRF_INVALID' });
+
+    const forgedPair = await request(server)
+      .post('/api/playthroughs/new')
+      .set('Cookie', `${sessionPair}; vn_csrf=attacker-token`)
+      .set('X-CSRF-Token', 'attacker-token');
+    expect(forgedPair.status).toBe(403);
+    expect(forgedPair.body).toMatchObject({ code: 'CSRF_INVALID' });
 
     const logout = await request(server)
       .post('/api/auth/logout')

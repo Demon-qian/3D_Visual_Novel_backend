@@ -10,6 +10,7 @@ import {
 } from './cookie-utils';
 import { CsrfGuard } from './csrf.guard';
 import { RequireAuthGuard } from './require-auth.guard';
+import { SessionTokenService } from './session-token.service';
 import type { AuthenticatedRequest } from './types';
 
 const env: Env = validateEnv({
@@ -87,9 +88,50 @@ describe('cookie-utils', () => {
 });
 
 describe('CsrfGuard', () => {
-  const guard = new CsrfGuard(env);
+  const tokenService = new SessionTokenService(env);
 
-  it('accepts matching cookie and header tokens', () => {
+  function signedSession(csrf: string): string {
+    return tokenService.sign('7', Date.now(), csrf);
+  }
+
+  it('accepts matching cookie, header and session-bound tokens', () => {
+    const csrf = 'token-123';
+    const request = {
+      headers: {
+        cookie: `vn_session=${signedSession(csrf)}; vn_csrf=${csrf}`,
+        'x-csrf-token': csrf,
+      },
+    } as Partial<AuthenticatedRequest>;
+
+    expect(new CsrfGuard(env, tokenService).canActivate(httpContext(request))).toBe(
+      true,
+    );
+  });
+
+  it('rejects a CSRF token that is not bound to the signed session (attacker-supplied cookie/header pair)', () => {
+    const request = {
+      headers: {
+        cookie: `vn_session=${signedSession('session-bound')}; vn_csrf=attacker-token`,
+        'x-csrf-token': 'attacker-token',
+      },
+    } as Partial<AuthenticatedRequest>;
+
+    expectCsrfRejected(request);
+  });
+
+  it('rejects a legacy session token without an embedded csrf value', () => {
+    const legacyToken = tokenService.sign('7');
+    const request = {
+      headers: {
+        cookie: `vn_session=${legacyToken}; vn_csrf=token-123`,
+        'x-csrf-token': 'token-123',
+      },
+    } as Partial<AuthenticatedRequest>;
+
+    expectCsrfRejected(request);
+  });
+
+  it('rejects a request without a session cookie even when cookie and header match', () => {
     const request = {
       headers: {
         cookie: 'vn_csrf=token-123',
@@ -97,7 +139,7 @@ describe('CsrfGuard', () => {
       },
     } as Partial<AuthenticatedRequest>;
 
-    expect(guard.canActivate(httpContext(request))).toBe(true);
+    expectCsrfRejected(request);
   });
 
   it.each([
@@ -107,20 +149,26 @@ describe('CsrfGuard', () => {
   ])('rejects missing or mismatched tokens with 403 CSRF_INVALID', (caseData) => {
     const request = {
       headers: {
-        ...(caseData.cookie ? { cookie: caseData.cookie } : {}),
+        ...(caseData.cookie
+          ? { cookie: `vn_session=${signedSession('token-123')}; ${caseData.cookie}` }
+          : {}),
         ...(caseData.header ? { 'x-csrf-token': caseData.header } : {}),
       },
     } as Partial<AuthenticatedRequest>;
 
+    expectCsrfRejected(request);
+  });
+
+  function expectCsrfRejected(request: Partial<AuthenticatedRequest>): void {
     try {
-      guard.canActivate(httpContext(request));
+      new CsrfGuard(env, tokenService).canActivate(httpContext(request));
       throw new Error('expected CsrfGuard to reject');
     } catch (error) {
       expect(error).toBeInstanceOf(DomainException);
       expect((error as DomainException).code).toBe('CSRF_INVALID');
       expect((error as DomainException).getStatus()).toBe(403);
     }
-  });
+  }
 });
 
 describe('RequireAuthGuard', () => {

@@ -65,6 +65,10 @@ describe('AuthService', () => {
     });
     expect(result.sessionToken.split('.')).toHaveLength(2);
     expect(result.csrfToken.length).toBeGreaterThanOrEqual(32);
+    expect(new SessionTokenService(env).verify(result.sessionToken)).toMatchObject({
+      userId: '7',
+      csrf: result.csrfToken,
+    });
     expect(repository.updatePasswordHash).not.toHaveBeenCalled();
   });
 

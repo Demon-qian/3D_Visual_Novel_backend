@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SchemaMigrationRegistry } from '../../common/schema-migration';
 
 export const STORY_NODE_TYPE_VALUES = ['story', 'ending', 'completed'] as const;
 export const ENDING_TYPE_VALUES = ['normal', 'true'] as const;
@@ -177,6 +178,20 @@ export function getLayoutContentSchema(
 ): z.ZodType<LayoutContent> | undefined {
   return layoutContentSchemas.get(schemaVersion);
 }
+
+/** 当前布局 schema 版本（支持集内的最高版本）。 */
+export const CURRENT_LAYOUT_SCHEMA_VERSION = Math.max(
+  ...SUPPORTED_LAYOUT_SCHEMA_VERSIONS,
+);
+
+/**
+ * 布局 schema 迁移注册表：旧 schemaVersion 的 layout_json 只有在注册了到当前
+ * 版本的显式迁移函数时才允许读取；当前没有跨版本布局，默认空表即拒绝。
+ */
+export const LAYOUT_SCHEMA_MIGRATIONS = new SchemaMigrationRegistry<
+  unknown,
+  LayoutContent
+>(CURRENT_LAYOUT_SCHEMA_VERSION);
 
 export const sceneLayoutSchema = z
   .strictObject({

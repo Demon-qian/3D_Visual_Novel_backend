@@ -31,6 +31,23 @@ describe('SessionTokenService', () => {
     });
   });
 
+  it('round-trips an embedded csrf value and omits it when not provided', () => {
+    const service = new SessionTokenService(buildEnv());
+    const now = 1_700_000_000_000;
+
+    expect(service.verify(service.sign('42', now, 'csrf-abc'), now)).toEqual({
+      userId: '42',
+      expiresAt: Math.floor(now / 1000) + 300,
+      csrf: 'csrf-abc',
+    });
+    const legacy = service.verify(service.sign('42', now), now);
+    expect(legacy).toEqual({
+      userId: '42',
+      expiresAt: Math.floor(now / 1000) + 300,
+    });
+    expect('csrf' in (legacy ?? {})).toBe(false);
+  });
+
   it('rejects expired, tampered or malformed tokens', () => {
     const service = new SessionTokenService(buildEnv());
     const now = 1_700_000_000_000;

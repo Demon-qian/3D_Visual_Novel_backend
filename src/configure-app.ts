@@ -1,8 +1,13 @@
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { AllExceptionsFilter } from './common/http-exception.filter';
+import {
+  createOriginCheckMiddleware,
+  normalizeOriginList,
+} from './common/origin-check.middleware';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { requestLogMiddleware } from './common/request-log.middleware';
+import { securityHeadersMiddleware } from './common/security-headers.middleware';
 import { APP_ENV } from './config/app-config.module';
 import type { Env } from './config/env';
 
@@ -15,14 +20,14 @@ export function configureApp(app: INestApplication): Env {
   expressApp.set('trust proxy', env.TRUST_PROXY);
   app.use(requestIdMiddleware);
   app.use(requestLogMiddleware);
+  app.use(securityHeadersMiddleware);
+  app.use(createOriginCheckMiddleware(normalizeOriginList(env.CORS_ORIGIN)));
   app.use('/api/auth', (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
   app.enableCors({
-    origin: env.CORS_ORIGIN.split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean),
+    origin: normalizeOriginList(env.CORS_ORIGIN),
     credentials: true,
   });
   app.useGlobalPipes(

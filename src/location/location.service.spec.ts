@@ -1,6 +1,8 @@
 import { HttpStatus } from '@nestjs/common';
 import type { LocationEntity } from './entities/location.entity';
 import type { SceneLayoutEntity } from './entities/scene-layout.entity';
+import { SchemaMigrationRegistry } from '../common/schema-migration';
+import type { LayoutContent } from '../story/content/story-schema';
 import { LocationService } from './location.service';
 import type { LocationRepository } from './location.repository';
 
@@ -79,6 +81,98 @@ describe('LocationService.listLocations', () => {
     const service = serviceWith({ list: jest.fn().mockResolvedValue([]) });
 
     await expect(service.listLocations()).resolves.toEqual([]);
+  });
+});
+
+describe('LocationService.assertSnapshotLayoutCompatible schema migrations', () => {
+  const currentLayout = (): SceneLayoutEntity =>
+    ({
+      id: 'layout_library_v3',
+      locationId: 'loc_library',
+      layoutVersion: 3,
+      schemaVersion: 1,
+      compatibleFromVersion: 1,
+      layoutJson: {},
+      contentVersion: '2.2.0',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }) as unknown as SceneLayoutEntity;
+
+  const legacySnapshotLayout: SceneLayoutEntity = {
+    ...currentLayout(),
+    id: 'layout_library_v0',
+    layoutVersion: 1,
+    schemaVersion: 0,
+  };
+
+  it('rejects a snapshot layout with another schemaVersion when no migration is registered', async () => {
+    const findCurrentLayout = jest.fn().mockResolvedValue(currentLayout());
+    const findLayoutByVersion = jest
+      .fn()
+      .mockResolvedValue(legacySnapshotLayout);
+    const service = new LocationService({
+      findCurrentLayout,
+      findLayoutByVersion,
+    } as unknown as LocationRepository);
+
+    await expect(
+      service.assertSnapshotLayoutCompatible('loc_library', 1),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'LAYOUT_SCHEMA_UNSUPPORTED',
+    });
+  });
+
+  it('accepts a migrated legacy layout when a migration validates against the current schema', async () => {
+    const migrated: LayoutContent = {
+      spawn: { x: 0, y: 0, z: 0, yaw: 0 },
+      geometry: { buildings: [], colliders: [] },
+      triggerZones: [
+        {
+          id: 'zone_library_notice',
+          bounds: { minX: -2, minY: 0, minZ: 6, maxX: 2, maxY: 2, maxZ: 10 },
+          prompt: '查看公告栏',
+          entryNodeId: 'node_library_01',
+          completedNodeId: 'node_library_done',
+        },
+      ],
+    };
+    const migrations = new SchemaMigrationRegistry<unknown, LayoutContent>(1)
+      .register(0, () => migrated);
+    const findCurrentLayout = jest.fn().mockResolvedValue(currentLayout());
+    const findLayoutByVersion = jest
+      .fn()
+      .mockResolvedValue(legacySnapshotLayout);
+    const service = new LocationService(
+      {
+        findCurrentLayout,
+        findLayoutByVersion,
+      } as unknown as LocationRepository,
+      migrations,
+    );
+
+    await expect(
+      service.assertSnapshotLayoutCompatible('loc_library', 1),
+    ).resolves.toBeUndefined();
+  });
+
+  it('rejects a migrated legacy layout that does not pass the current schema', async () => {
+    const migrations = new SchemaMigrationRegistry<unknown, LayoutContent>(1)
+      .register(0, () => ({ spawn: {} }) as unknown as LayoutContent);
+    const service = new LocationService(
+      {
+        findCurrentLayout: jest.fn().mockResolvedValue(currentLayout()),
+        findLayoutByVersion: jest.fn().mockResolvedValue(legacySnapshotLayout),
+      } as unknown as LocationRepository,
+      migrations,
+    );
+
+    await expect(
+      service.assertSnapshotLayoutCompatible('loc_library', 1),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'LAYOUT_SCHEMA_UNSUPPORTED',
+    });
   });
 });
 

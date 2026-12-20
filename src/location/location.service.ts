@@ -1,7 +1,10 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DomainException } from '../common/domain.exception';
+import { SchemaMigrationRegistry } from '../common/schema-migration';
 import {
+  CURRENT_LAYOUT_SCHEMA_VERSION,
+  LAYOUT_SCHEMA_MIGRATIONS,
   getLayoutContentSchema,
   type LayoutContent,
 } from '../story/content/story-schema';
@@ -21,7 +24,14 @@ export interface LocationWithLayout {
 
 @Injectable()
 export class LocationService {
-  constructor(private readonly repository: LocationRepository) {}
+  constructor(
+    private readonly repository: LocationRepository,
+    @Optional()
+    private readonly layoutMigrations: SchemaMigrationRegistry<
+      unknown,
+      LayoutContent
+    > = LAYOUT_SCHEMA_MIGRATIONS,
+  ) {}
 
   async getFirstLocationWithLayout(
     manager?: EntityManager,
@@ -116,11 +126,40 @@ export class LocationService {
       );
     }
     if (snapshotLayout.schemaVersion !== current.schemaVersion) {
-      throw new DomainException(
-        HttpStatus.CONFLICT,
-        'LAYOUT_SCHEMA_UNSUPPORTED',
-        '存档布局 schema 与当前布局不兼容',
-      );
+      const migratable =
+        current.schemaVersion === CURRENT_LAYOUT_SCHEMA_VERSION &&
+        this.layoutMigrations.hasMigration(snapshotLayout.schemaVersion);
+      if (!migratable) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'LAYOUT_SCHEMA_UNSUPPORTED',
+          '存档布局 schema 与当前布局不兼容',
+        );
+      }
+      const schema = getLayoutContentSchema(current.schemaVersion);
+      if (!schema) {
+        throw new DomainException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'DATA_INTEGRITY_ERROR',
+          `不支持的布局 schemaVersion：${current.schemaVersion}`,
+        );
+      }
+      let migrated: LayoutContent | null;
+      try {
+        migrated = this.layoutMigrations.migrate(
+          snapshotLayout.schemaVersion,
+          snapshotLayout.layoutJson,
+        );
+      } catch {
+        migrated = null;
+      }
+      if (!migrated || !schema.safeParse(migrated).success) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'LAYOUT_SCHEMA_UNSUPPORTED',
+          '存档布局 schema 迁移失败',
+        );
+      }
     }
   }
 

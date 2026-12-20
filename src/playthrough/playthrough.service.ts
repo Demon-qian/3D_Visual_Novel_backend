@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import {
   isDuplicateEntryError,
   isRetryableTransactionError,
 } from '../common/database-error';
 import { DomainException } from '../common/domain.exception';
+import { SchemaMigrationRegistry } from '../common/schema-migration';
 import { TransactionRunner } from '../database/transaction-runner';
 import { LocationService } from '../location/location.service';
 import { SaveService } from '../save/save.service';
@@ -32,6 +33,15 @@ import { PlaythroughRepository } from './playthrough.repository';
 
 export const RESPONSE_SCHEMA_VERSION = 1;
 
+/**
+ * 幂等日志响应结构迁移注册表：仅当注册了旧 response_schema_version -> 当前的
+ * 显式响应迁移函数时才允许重放旧结构；当前没有旧响应需要迁移，默认空表即拒绝。
+ */
+export const RESPONSE_SCHEMA_MIGRATIONS = new SchemaMigrationRegistry<
+  Record<string, unknown>,
+  PlaythroughStateDto
+>(RESPONSE_SCHEMA_VERSION);
+
 interface BuildStateOptions {
   fragmentIds: readonly string[];
   visibleNodeOverride?: StoryNodeEntity;
@@ -53,6 +63,11 @@ export class PlaythroughService {
     private readonly locationService: LocationService,
     private readonly saveService: SaveService,
     private readonly transactionRunner: TransactionRunner,
+    @Optional()
+    private readonly responseMigrations: SchemaMigrationRegistry<
+      Record<string, unknown>,
+      PlaythroughStateDto
+    > = RESPONSE_SCHEMA_MIGRATIONS,
   ) {}
 
   async createNew(userId: string): Promise<PlaythroughStateDto> {
@@ -740,11 +755,25 @@ export class PlaythroughService {
       );
     }
     if (log.responseSchemaVersion !== RESPONSE_SCHEMA_VERSION) {
-      throw new DomainException(
-        HttpStatus.CONFLICT,
-        'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
-        '幂等响应版本不受支持，请重新获取当前进度',
+      if (!this.responseMigrations.hasMigration(log.responseSchemaVersion)) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
+          '幂等响应版本不受支持，请重新获取当前进度',
+        );
+      }
+      const migrated = this.responseMigrations.migrate(
+        log.responseSchemaVersion,
+        log.resultJson,
       );
+      if (!migrated) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
+          '幂等响应版本迁移失败，请重新获取当前进度',
+        );
+      }
+      return migrated;
     }
     return log.resultJson as unknown as PlaythroughStateDto;
   }

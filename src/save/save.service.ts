@@ -1,6 +1,7 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { DomainException } from '../common/domain.exception';
+import { SchemaMigrationRegistry } from '../common/schema-migration';
 import type { PlaythroughEntity } from '../playthrough/entities/playthrough.entity';
 import {
   compareSemver,
@@ -10,6 +11,15 @@ import { SaveSnapshotEntity } from './entities/save-snapshot.entity';
 import { SaveRepository } from './save.repository';
 
 export const SNAPSHOT_SCHEMA_VERSION_SUPPORTED = 1;
+
+/**
+ * 快照结构迁移注册表：仅在注册了 from -> 当前版本的显式迁移函数时，才允许读取
+ * 旧 schema_version 的 snapshot_json；当前没有旧结构需要迁移，默认空表即拒绝。
+ */
+export const SNAPSHOT_SCHEMA_MIGRATIONS = new SchemaMigrationRegistry<
+  Record<string, unknown>,
+  Record<string, unknown>
+>(SNAPSHOT_SCHEMA_VERSION_SUPPORTED);
 
 export interface SnapshotJsonV1 {
   status: PlaythroughEntity['status'];
@@ -53,7 +63,14 @@ function sameStringSet(left: unknown, right: readonly string[]): boolean {
 
 @Injectable()
 export class SaveService {
-  constructor(private readonly repository: SaveRepository) {}
+  constructor(
+    private readonly repository: SaveRepository,
+    @Optional()
+    private readonly migrations: SchemaMigrationRegistry<
+      Record<string, unknown>,
+      Record<string, unknown>
+    > = SNAPSHOT_SCHEMA_MIGRATIONS,
+  ) {}
 
   buildSnapshotJson(input: CreateCheckpointInput): SnapshotJsonV1 {
     const playthrough = input.playthrough;
@@ -108,16 +125,45 @@ export class SaveService {
     return this.repository.findLatestByPlaythroughId(playthroughId, manager);
   }
 
+  /**
+   * 兼容校验：旧 schema_version 只有在注册了显式迁移时才允许继续读取（内存迁移后
+   * 按当前结构校验）；未注册迁移一律 409 SAVE_SCHEMA_UNSUPPORTED，不静默迁移/重置。
+   * 返回当前结构下的 snapshot_json 供后续一致性校验使用。
+   */
   assertSnapshotCompatible(
     snapshot: SaveSnapshotEntity,
     manifest: StoryManifest,
-  ): void {
+  ): Record<string, unknown> {
     if (snapshot.schemaVersion !== manifest.schemaVersion) {
-      throw new DomainException(
-        HttpStatus.CONFLICT,
-        'SAVE_SCHEMA_UNSUPPORTED',
-        `存档快照 schemaVersion ${snapshot.schemaVersion} 不受支持`,
-      );
+      if (!this.migrations.hasMigration(snapshot.schemaVersion)) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'SAVE_SCHEMA_UNSUPPORTED',
+          `存档快照 schemaVersion ${snapshot.schemaVersion} 不受支持`,
+        );
+      }
+      let migrated: Record<string, unknown> | null;
+      try {
+        migrated = this.migrations.migrate(
+          snapshot.schemaVersion,
+          snapshot.snapshotJson,
+        );
+      } catch {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'SAVE_SCHEMA_UNSUPPORTED',
+          `存档快照 schemaVersion ${snapshot.schemaVersion} 迁移失败`,
+        );
+      }
+      if (manifest.schemaVersion !== this.migrations.currentVersion) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'SAVE_SCHEMA_UNSUPPORTED',
+          `不支持的 manifest schemaVersion：${manifest.schemaVersion}`,
+        );
+      }
+      snapshot.snapshotJson = migrated ?? snapshot.snapshotJson;
+      snapshot.schemaVersion = manifest.schemaVersion;
     }
     const versionInRange =
       compareSemver(snapshot.contentVersion, manifest.compatibleFromVersion) >= 0 &&
@@ -129,6 +175,7 @@ export class SaveService {
         `存档内容版本 ${snapshot.contentVersion} 不在兼容范围内`,
       );
     }
+    return snapshot.snapshotJson;
   }
 
   assertSnapshotMatchesState(

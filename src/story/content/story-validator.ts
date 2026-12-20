@@ -1,6 +1,8 @@
 import type { ZodError } from 'zod';
 import { manifestSchema, type StoryManifest } from './manifest';
 import {
+  CURRENT_LAYOUT_SCHEMA_VERSION,
+  LAYOUT_SCHEMA_MIGRATIONS,
   getLayoutContentSchema,
   storyContentSchema,
   type PrerequisiteContent,
@@ -51,6 +53,8 @@ function prerequisiteSatisfied(
 
 export interface StoryGraphValidationOptions {
   maxReachabilityStates?: number;
+  /** 已注册迁移函数的旧布局 schemaVersion 集合（用于兼容区间跨版本校验）。 */
+  migratableLayoutSchemaVersions?: readonly number[];
 }
 
 export const DEFAULT_MAX_REACHABILITY_STATES = 10_000;
@@ -294,7 +298,12 @@ export function validateStoryGraph(
     }
   }
 
-  // 布局兼容区间若覆盖到不同 schema_version 的旧布局，必须有显式映射；当前 schemaVersion 支持集内没有跨版本映射。
+  // 布局兼容区间若覆盖到不同 schema_version 的旧布局，必须有显式映射：
+  // 旧布局的 schemaVersion 必须出现在已注册迁移函数列表中，否则拒绝。
+  const migratableLayoutVersions = new Set(
+    options.migratableLayoutSchemaVersions ??
+      LAYOUT_SCHEMA_MIGRATIONS.supportedVersions(),
+  );
   for (const layout of content.sceneLayouts) {
     for (const other of content.sceneLayouts) {
       if (
@@ -302,7 +311,8 @@ export function validateStoryGraph(
         other.id !== layout.id &&
         other.layoutVersion >= layout.compatibleFromVersion &&
         other.layoutVersion <= layout.layoutVersion &&
-        other.schemaVersion !== layout.schemaVersion
+        other.schemaVersion !== layout.schemaVersion &&
+        !migratableLayoutVersions.has(other.schemaVersion)
       ) {
         addIssue(
           `sceneLayouts.${layout.id}.compatibleFromVersion`,
@@ -921,7 +931,43 @@ export function validateStoryPackageData(
       });
       continue;
     }
-    const layoutResult = layoutSchema.safeParse(layout.layout);
+    // 旧 schemaVersion 只有在注册了到当前版本的显式迁移函数时才允许进入内容包，
+    // 迁移结果必须通过当前版本 schema 校验；内容包仍按声明版本落库供旧存档引用。
+    let layoutData: unknown = layout.layout;
+    if (layout.schemaVersion !== CURRENT_LAYOUT_SCHEMA_VERSION) {
+      if (!LAYOUT_SCHEMA_MIGRATIONS.hasMigration(layout.schemaVersion)) {
+        layoutIssues.push({
+          path: `sceneLayouts.${layout.id}.schemaVersion`,
+          message: `布局 schemaVersion ${layout.schemaVersion} 未注册迁移函数，无法升级到当前版本 ${CURRENT_LAYOUT_SCHEMA_VERSION}`,
+        });
+        continue;
+      }
+      try {
+        layoutData = LAYOUT_SCHEMA_MIGRATIONS.migrate(
+          layout.schemaVersion,
+          layout.layout,
+        );
+      } catch {
+        layoutIssues.push({
+          path: `sceneLayouts.${layout.id}.schemaVersion`,
+          message: `布局 schemaVersion ${layout.schemaVersion} 迁移到当前版本失败`,
+        });
+        continue;
+      }
+    }
+    const currentSchema = getLayoutContentSchema(CURRENT_LAYOUT_SCHEMA_VERSION);
+    const validationSchema =
+      layout.schemaVersion === CURRENT_LAYOUT_SCHEMA_VERSION
+        ? layoutSchema
+        : currentSchema;
+    if (!validationSchema) {
+      layoutIssues.push({
+        path: `sceneLayouts.${layout.id}.schemaVersion`,
+        message: `不支持的布局 schemaVersion：${CURRENT_LAYOUT_SCHEMA_VERSION}`,
+      });
+      continue;
+    }
+    const layoutResult = validationSchema.safeParse(layoutData);
     if (!layoutResult.success) {
       layoutIssues.push(
         ...formatZodIssues(

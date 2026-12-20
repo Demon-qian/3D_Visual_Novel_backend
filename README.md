@@ -79,6 +79,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 从 DTO `playthroughId` / 路径参数校验归属，Service 再二次校验；ended 存档返回 422 `INVALID_STATE`，无任何 playthrough 才返回 404；进度接口按会话用户校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
 - 地点列表：`GET /api/locations`（需登录）按 `sortOrder` 升序返回全部地点，供大厅/漫游层做地点切换。
 - 进度与图鉴：`GET /api/playthroughs/current/progress`（需登录）返回全量碎片收集状态、各地点当前布局触发区完成状态与到访状态（无存档返回空骨架），用于大厅图鉴展示。
+- 安全加固（2026-12-20）：CSRF token 内嵌进签名会话 token（写请求必须 `Cookie == X-CSRF-Token == 会话内嵌值`，旧会话因无内嵌值需重新登录）；带 `Origin`/`Referer` 的写请求必须命中 `CORS_ORIGIN` 白名单（否则 403 `ORIGIN_FORBIDDEN`，不带两头的请求仍由 CSRF 层校验）；API 响应附加 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`；`SCHEMA_MIGRATIONS` 显式迁移注册表接入快照 schemaVersion / 幂等响应 response_schema_version / 布局 schemaVersion：注册了迁移才允许读旧版本并按当前结构校验，未注册一律明确拒绝（409 `SAVE_SCHEMA_UNSUPPORTED` / `IDEMPOTENCY_RESPONSE_UNSUPPORTED` / `LAYOUT_SCHEMA_UNSUPPORTED`），不静默迁移、不重置。
 - 图鉴失败语义（严格拒绝，不降级、不伪造数据）：图鉴复用 `GET /current` 的归属与 checkpoint 校验，旧存档 schema/content/layout 不兼容时返回 409（`SAVE_SCHEMA_UNSUPPORTED` / `SAVE_CONTENT_INCOMPATIBLE` / `LAYOUT_INCOMPATIBLE` / `LAYOUT_SCHEMA_UNSUPPORTED`）或 500 `DATA_INTEGRITY_ERROR`，前端大厅展示可读错误、错误码与 requestId 并提供重试，不静默迁移或重置。
 - 垂直切片：`POST /api/playthroughs/new`、`GET /api/playthroughs/current`（优先 active；无 active 时返回最近 ended 用于结局刷新恢复；事实源与 checkpoint 在同一 REPEATABLE READ 只读事务读取）、`POST /api/playthroughs/enter-location`、`POST /api/triggers/:triggerId/interact`、`POST /api/playthroughs/current/choices`。三个写 DTO 均显式携带 `playthroughId`，Service 按该 ID 行锁推进，`request_hash` 也纳入 `playthroughId`。写操作单事务内完成乐观锁（`expectedVersion`）、事务内 `SELECT ... FOR UPDATE`、选项推进、碎片发放、版本 +1 与自动存档；三个写事务在修改前统一校验 checkpoint 兼容性/一致性/布局兼容；只有提交选项写 `playthrough_choice_log`（`idempotencyKey`、`request_hash`、`response_schema_version`、`result_json`），同 user + 同 playthroughId + 同键 + 同 body 才重放；playthroughId 不同或 body 不同返回 409 `IDEMPOTENCY_CONFLICT`，唯一键/死锁有限重试。
 - 领域边界：`auth` 会话与归属；`location` 只读地点/布局并做布局兼容判断；`story` 只读内容并暴露可见节点/选项（前置条件单点实现）；`playthrough` 为进度唯一事实源，负责事务/乐观锁/幂等/碎片/快照编排；`save` 只读写 checkpoint 与快照构造/一致性校验。
@@ -136,6 +137,6 @@ npm run test:integration
 - 内容状态：`content/story` 已扩展至 v2.2.0（3 地点、5 触发区、5 碎片、30 节点、29 选项、双结局），三个地点布局均带程序化几何（图书馆 `layout_library_v3`，旧教学楼/天台 v2）；`validate:story` 额外校验出生点无遮挡与触发区可达；v1 存档可在 v2 内容下无损继续（旧布局行保留、`compatibleFromVersion=1`）。
 - 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；大厅已展示碎片图鉴与各地点探索进度（`GET /api/playthroughs/current/progress`）。
 - 后续阶段：阶段四认证安全加固与旧存档兼容迁移。
-- 已知剩余项：桌面真实 Pointer Lock/鼠标转向手感以人工确认为准（内置浏览器用 CDP 模拟锁定完成验收）；图鉴对不兼容旧存档采取严格拒绝策略（需在阶段四迁移方案中处理）。
+- 已知剩余项：桌面真实 Pointer Lock/鼠标转向手感以人工确认为准（内置浏览器用 CDP 模拟锁定完成验收）；`CORS_ORIGIN` 未包含的源（如 `http://127.0.0.1:5173`）访问写接口会被 `ORIGIN_FORBIDDEN` 拒绝，本地联调请使用 `http://localhost:5173` 或显式加入白名单。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

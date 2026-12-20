@@ -76,10 +76,11 @@ export class AuthService {
         );
         await this.repository.updatePasswordHash(user.id, upgradedHash);
       }
+      const csrfToken = randomBytes(32).toString('base64url');
       return {
         user: this.toSessionUser(user),
-        sessionToken: this.tokenService.sign(user.id),
-        csrfToken: randomBytes(32).toString('base64url'),
+        sessionToken: this.tokenService.sign(user.id, Date.now(), csrfToken),
+        csrfToken,
       };
     } catch (error) {
       if (!attemptResolved) {

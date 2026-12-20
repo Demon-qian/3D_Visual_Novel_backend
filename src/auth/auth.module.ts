@@ -20,6 +20,6 @@ import { SessionTokenService } from './session-token.service';
     CsrfGuard,
     RequireAuthGuard,
   ],
-  exports: [AuthService, CsrfGuard, RequireAuthGuard],
+  exports: [AuthService, SessionTokenService, CsrfGuard, RequireAuthGuard],
 })
 export class AuthModule {}

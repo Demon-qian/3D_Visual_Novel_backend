@@ -7,12 +7,14 @@ import type { StoryChoiceEntity } from '../story/entities/story-choice.entity';
 import { type StoryNodeEntity } from '../story/entities/story-node.entity';
 import type { StoryService } from '../story/story.service';
 import { DomainException } from '../common/domain.exception';
+import { SchemaMigrationRegistry } from '../common/schema-migration';
 import type { TransactionRunner } from '../database/transaction-runner';
+import type { PlaythroughStateDto } from './dto/playthrough-response.dto';
 import { type SubmitChoiceDto } from './dto/submit-choice.dto';
 import { type PlaythroughChoiceLogEntity } from './entities/playthrough-choice-log.entity';
 import { type PlaythroughEntity } from './entities/playthrough.entity';
 import type { PlaythroughRepository } from './playthrough.repository';
-import { PlaythroughService } from './playthrough.service';
+import { PlaythroughService, RESPONSE_SCHEMA_VERSION } from './playthrough.service';
 
 const manifest = {
   schemaVersion: 1,
@@ -471,6 +473,57 @@ describe('PlaythroughService', () => {
       expect(result).toBe(storedResult);
       expect(transactionRunner.run).toHaveBeenCalledTimes(1);
       expect(repository.findByIdForUpdate).toHaveBeenCalled();
+    });
+
+    it('rejects a legacy responseSchemaVersion when no response migration is registered', async () => {
+      const { service, repository } = createHarness();
+      repository.findByIdForUpdate.mockResolvedValue(
+        makePlaythrough({ version: 3 }),
+      );
+      repository.findChoiceLogByUserAndKey.mockResolvedValue(
+        makeLog({ version: 2 }, { responseSchemaVersion: 0 }),
+      );
+
+      await expectDomainError(
+        service.submitChoice('u1', dto),
+        'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
+        409,
+      );
+    });
+
+    it('replays a legacy response through a registered response migration', async () => {
+      const legacyResult = { legacy: true };
+      const migrated = {
+        playthroughId: '1',
+        status: 'active',
+        version: 3,
+        migrated: true,
+      } as unknown as PlaythroughStateDto;
+      const migrations = new SchemaMigrationRegistry<
+        Record<string, unknown>,
+        PlaythroughStateDto
+      >(RESPONSE_SCHEMA_VERSION).register(0, (old) => {
+        expect(old).toBe(legacyResult);
+        return migrated;
+      });
+      const { repository, storyService, locationService, saveService, transactionRunner } =
+        createHarness();
+      const service = new PlaythroughService(
+        repository as unknown as PlaythroughRepository,
+        storyService as unknown as StoryService,
+        locationService as unknown as LocationService,
+        saveService as unknown as SaveService,
+        transactionRunner as unknown as TransactionRunner,
+        migrations,
+      );
+      repository.findByIdForUpdate.mockResolvedValue(
+        makePlaythrough({ version: 3 }),
+      );
+      repository.findChoiceLogByUserAndKey.mockResolvedValue(
+        makeLog(legacyResult, { responseSchemaVersion: 0 }),
+      );
+
+      await expect(service.submitChoice('u1', dto)).resolves.toBe(migrated);
     });
 
     it('rejects same idempotency key with different request body (409)', async () => {
