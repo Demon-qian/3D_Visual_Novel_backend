@@ -559,13 +559,14 @@ describe('story content validation', () => {
       };
     };
 
+    // 远离出生点 (0,0,0) 与触发区，避免触发可达性/出生点占用校验
     const bounds = {
-      minX: 0,
+      minX: 4,
       minY: 0,
-      minZ: 0,
-      maxX: 1,
+      minZ: 4,
+      maxX: 5,
       maxY: 2,
-      maxZ: 1,
+      maxZ: 5,
     };
     const validBuilding = { id: 'building_1', type: 'box', bounds };
     const validCollider = { id: 'collider_1', type: 'box', bounds };
@@ -590,7 +591,7 @@ describe('story content validation', () => {
         { buildings: [{ ...validBuilding, color: '#ffffff' }], colliders: [] },
         {
           buildings: [
-            { ...validBuilding, bounds: { ...bounds, minX: 1, maxX: 1 } },
+            { ...validBuilding, bounds: { ...bounds, minX: 5, maxX: 5 } },
           ],
           colliders: [],
         },
@@ -605,6 +606,88 @@ describe('story content validation', () => {
           createRawContent(geometry),
         );
         expect(issues.length).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe('layout reachability', () => {
+    const layoutWith = (
+      geometry: unknown,
+      triggerZone: Record<string, unknown>,
+    ): unknown => {
+      const base = validContent();
+      const layout = must(base.sceneLayouts[0]);
+      return {
+        ...base,
+        sceneLayouts: [
+          {
+            ...layout,
+            layout: {
+              ...layout.layout,
+              geometry,
+              triggerZones: [
+                {
+                  id: 'zone_a',
+                  bounds: { minX: 0, minY: 0, minZ: 6, maxX: 2, maxY: 2, maxZ: 8 },
+                  prompt: '查看公告栏',
+                  entryNodeId: 'node_entry',
+                  completedNodeId: 'node_done',
+                  ...triggerZone,
+                },
+              ],
+            },
+          },
+        ],
+      };
+    };
+
+    it('accepts a layout whose trigger zone is reachable from spawn', () => {
+      const raw = layoutWith({ buildings: [], colliders: [] }, {});
+      const result = validateStoryPackageData(validManifest(), raw);
+
+      expect(result.ok).toBe(true);
+    });
+
+    it('rejects a trigger zone enclosed by colliders', () => {
+      const raw = layoutWith(
+        {
+          buildings: [],
+          colliders: [
+            { id: 'wall_west', type: 'box', bounds: { minX: -1, minY: 0, minZ: 5, maxX: 0, maxY: 3, maxZ: 9 } },
+            { id: 'wall_east', type: 'box', bounds: { minX: 2, minY: 0, minZ: 5, maxX: 3, maxY: 3, maxZ: 9 } },
+            { id: 'wall_south', type: 'box', bounds: { minX: -1, minY: 0, minZ: 5, maxX: 3, maxY: 3, maxZ: 6 } },
+            { id: 'wall_north', type: 'box', bounds: { minX: -1, minY: 0, minZ: 8, maxX: 3, maxY: 3, maxZ: 9 } },
+          ],
+        },
+        { bounds: { minX: 0.2, minY: 0, minZ: 6.2, maxX: 1.8, maxY: 2, maxZ: 7.8 } },
+      );
+      const result = validateStoryPackageData(validManifest(), raw);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(
+          result.issues.some((issue) => /触发区从出生点不可达/.test(issue.message)),
+        ).toBe(true);
+      }
+    });
+
+    it('rejects a spawn point occupied by a building', () => {
+      const raw = layoutWith(
+        {
+          buildings: [
+            { id: 'blocker', type: 'box', bounds: { minX: -1, minY: 0, minZ: -1, maxX: 1, maxY: 3, maxZ: 1 } },
+          ],
+          colliders: [],
+        },
+        {},
+      );
+      const result = validateStoryPackageData(validManifest(), raw);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(
+          result.issues.some((issue) => /出生点被建筑\/碰撞体占用/.test(issue.message)),
+        ).toBe(true);
       }
     });
   });

@@ -88,7 +88,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - `manifest.json`：`schemaVersion`、`contentVersion`、`compatibleFromVersion`（兼容范围唯一来源）
 - `locations.json`、`fragments.json`、`scene-layouts.json`、`story-nodes.json`、`story-choices.json`
 
-当前内容为 v2.0.0：3 地点（图书馆 / 旧教学楼 / 天台）、3 布局、5 触发区、5 碎片、26 节点、21 选项、双结局（真结局需集齐 ≥4 个碎片）。图书馆布局升级为 `layout_library_v2`（layoutVersion=2、compatibleFromVersion=1，触发区移至出生点前方 6–10 米），旧 `layout_library_v1` 行由 seed 保留为历史行，供旧存档继续使用。
+当前内容为 v2.1.0：3 地点（图书馆 / 旧教学楼 / 天台）、3 布局、5 触发区、5 碎片、26 节点、21 选项、双结局（真结局需集齐 ≥4 个碎片）。三个布局均带程序化 box 几何（建筑/碰撞体：书架、桌椅、黑板墙、储物柜、水箱、围栏等），出生点 `yaw=π` 面向触发区；图书馆为 `layout_library_v3`（layoutVersion=3）、旧教学楼 `layout_loc_old_building_v2`（layoutVersion=2）、天台 `layout_loc_rooftop_v2`（layoutVersion=2），均 `compatibleFromVersion=1`；旧 `layout_library_v1` / `layout_library_v2` / 旧教学楼与天台 v1 行由 seed 保留为历史行，供旧存档继续使用。
 
 ```bash
 npm run validate:story                   # 校验 content/story
@@ -110,6 +110,7 @@ npm run seed -- --test
 - 在单个 MySQL 事务内执行：先做内容兼容守卫，再导入内容与演示账号；任何失败整体回滚。
 - 内容兼容守卫：读取旧 `save_snapshot`（`location_id`/`layout_version`/`current_node_id`/`ending_node_id` 及 `content_version`）与 `playthrough_choice_log`（`node_id`/`next_node_id`）引用；引用内容不在当前内容包且历史行 `content_version` 超出 `manifest.compatibleFromVersion ~ contentVersion` 兼容范围（或不存在）时拒绝 seed，避免旧存档继续游戏拿到不完整内容。
 - 布局版本漂移守卫：库中已存在同业务 ID 且同 `layout_version` 的布局行，而当前内容包的 `schema_version`/`compatible_from_version`/`layout_json` 内容发生变化（规范化 JSON 比较，键序无关）时拒绝 seed，要求提升 `layoutVersion` 并使用新的布局 ID；防止旧存档/旧日志记录的 `layout_version` 被错误地当作新布局继续使用。
+- 布局可达性校验（`validate:story`）：出生点不能落在建筑/碰撞体内，且每个触发区必须能从出生点按玩家尺寸（半径 0.35、高 1.7）网格 BFS 走到；无法到达时给出诊断并失败。
 - 历史唯一键守卫：不在当前内容包中的历史地点/碎片占用 `sort_order`，或历史选项占用 `(node_id, sort_order)`，与当前内容包冲突时拒绝 seed（三张内容表均有对应唯一键），避免 INSERT 以数据库唯一键错误失败。
 - 按稳定业务 ID 幂等写入 5 张内容表（`save()`：按主键 SELECT 后 INSERT 或仅更新非主键列；不使用 `INSERT ... ON DUPLICATE KEY UPDATE`，避免二级唯一键冲突时对历史行执行带主键赋值的 UPDATE）；只在当前内容包中的行写入 `content_version = manifest.contentVersion`，保留的历史行不覆盖 `content_version`、不删除。
 - 演示账号：用户名 `demo_player`，密码只从 `SEED_DEMO_PASSWORD` 读取（`.env.example` 提供开发默认示例 `VnDemo@2026`，仅课程演示，不是任何个人真实账号或复用密码）；数据库只保存 bcryptjs 生成的 `$2b$` 哈希（`PASSWORD_HASH_ROUNDS`，默认 12），不存明文；已存在时不重复创建、不覆盖已有密码哈希。
@@ -130,8 +131,8 @@ npm run test:integration
 ## 已完成状态与后续阶段
 
 - 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫与历史唯一键守卫，写入改为按主键 `save()`。
-- 内容状态：`content/story` 已扩展至 v2.0.0（3 地点、5 触发区、5 碎片、26 节点、21 选项、双结局），图书馆升级 `layout_library_v2`；布局几何（建筑/碰撞体）仍为空，真机碰撞验收待几何落地。
-- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，浏览器实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；前端图鉴未开始。
-- 后续阶段：大厅进度/图鉴、布局几何与真机碰撞验收、阶段四认证安全加固与旧存档兼容迁移。
+- 内容状态：`content/story` 已扩展至 v2.1.0（3 地点、5 触发区、5 碎片、26 节点、21 选项、双结局），三个地点布局均带程序化几何（图书馆 `layout_library_v3`，旧教学楼/天台 v2）；`validate:story` 额外校验出生点无遮挡与触发区可达；v1 存档可在 v2 内容下无损继续（旧布局行保留、`compatibleFromVersion=1`）。
+- 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；前端图鉴未开始。
+- 后续阶段：大厅进度/图鉴、阶段四认证安全加固与旧存档兼容迁移。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

@@ -89,7 +89,7 @@ describe('content and demo user seed (real MySQL)', () => {
       seedDemoAccount: true,
     });
     expect(first.content).toEqual({
-      contentVersion: '2.0.0',
+      contentVersion: '2.1.0',
       locations: 3,
       fragments: 5,
       sceneLayouts: 3,
@@ -108,13 +108,13 @@ describe('content and demo user seed (real MySQL)', () => {
     expect(location).toMatchObject({
       name: '图书馆',
       sortOrder: 1,
-      contentVersion: '2.0.0',
+      contentVersion: '2.1.0',
     });
 
     const layout = await dataSource
       .getRepository(SceneLayoutEntity)
-      .findOneByOrFail({ id: 'layout_library_v2' });
-    expect(layout.contentVersion).toBe('2.0.0');
+      .findOneByOrFail({ id: 'layout_library_v3' });
+    expect(layout.contentVersion).toBe('2.1.0');
     expect(layout.layoutJson).toEqual(
       must(expectedContent.sceneLayouts[0]).layout,
     );
@@ -235,7 +235,7 @@ describe('content and demo user seed (real MySQL)', () => {
       id: 'loc_library',
     });
     expect(currentLocation.name).toBe('图书馆');
-    expect(currentLocation.contentVersion).toBe('2.0.0');
+    expect(currentLocation.contentVersion).toBe('2.1.0');
 
     const legacyLocation = await locationRepository.findOneByOrFail({
       id: 'loc_legacy',
@@ -361,7 +361,7 @@ describe('content and demo user seed (real MySQL)', () => {
 
       const stored = await dataSource
         .getRepository(SceneLayoutEntity)
-        .findOneByOrFail({ id: 'layout_library_v2' });
+        .findOneByOrFail({ id: 'layout_library_v3' });
       expect(stored.layoutJson).toEqual(expected.layout);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });

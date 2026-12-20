@@ -14,6 +14,7 @@ import { SaveService } from '../save/save.service';
 import { SaveSnapshotEntity } from '../save/entities/save-snapshot.entity';
 import { SceneLayoutEntity } from '../location/entities/scene-layout.entity';
 import { seedDatabase } from '../database/seed/run-seed';
+import { resolve } from 'node:path';
 import {
   createTestDataSource,
   resetBusinessTables,
@@ -372,17 +373,17 @@ describe('vertical slice (real MySQL)', () => {
     expect(snapshots[2]).toMatchObject({
       version: 3,
       schemaVersion: 1,
-      contentVersion: '2.0.0',
+      contentVersion: '2.1.0',
       status: 'active',
       locationId: 'loc_library',
-      layoutVersion: 2,
+      layoutVersion: 3,
       currentNodeId: 'node_library_02',
       endingNodeId: null,
     });
     expect(snapshots[2]?.snapshotJson).toMatchObject({
       status: 'active',
       locationId: 'loc_library',
-      layoutVersion: 2,
+      layoutVersion: 3,
       currentNodeId: 'node_library_02',
       endingNodeId: null,
       consumedNodeIds: ['node_library_01'],
@@ -835,22 +836,22 @@ describe('vertical slice (real MySQL)', () => {
         status: 409,
         code: 'LAYOUT_INCOMPATIBLE',
         mutate: async () => {
-          // 当前布局为 layout_library_v2（layoutVersion=2）；插入一个
-          // compatibleFromVersion=3 的 v3 布局使其成为“当前布局”后，
-          // 存档的 layoutVersion=2 不在兼容范围内，触发 LAYOUT_INCOMPATIBLE。
+          // 当前布局为 layout_library_v3（layoutVersion=3）；插入一个
+          // compatibleFromVersion=4 的 v4 布局使其成为“当前布局”后，
+          // 存档的 layoutVersion=3 不在兼容范围内，触发 LAYOUT_INCOMPATIBLE。
           const layoutRepository = dataSource.getRepository(SceneLayoutEntity);
           const current = await layoutRepository.findOneByOrFail({
-            id: 'layout_library_v2',
+            id: 'layout_library_v3',
           });
           await layoutRepository.save(
             layoutRepository.create({
-              id: 'layout_library_v3',
+              id: 'layout_library_v4',
               locationId: 'loc_library',
-              layoutVersion: 3,
+              layoutVersion: 4,
               schemaVersion: 1,
-              compatibleFromVersion: 3,
+              compatibleFromVersion: 4,
               layoutJson: current.layoutJson,
-              contentVersion: '2.0.0',
+              contentVersion: '2.1.0',
             }),
           );
         },
@@ -926,5 +927,107 @@ describe('vertical slice (real MySQL)', () => {
           testCase.state === 'roaming' ? null : 'node_library_01',
       });
     }
+  });
+
+  it('upgrades a v1 save to v2 content and keeps layout compatibility explicit', async () => {
+    const v1Directory = resolve(
+      process.cwd(),
+      'src/database/seed/fixtures/v1-story',
+    );
+    await resetBusinessTables(dataSource, env);
+    await seedDatabase(env, {
+      database: env.DB_TEST_DATABASE,
+      contentDirectory: v1Directory,
+      seedDemoAccount: true,
+    });
+
+    const auth = await login();
+    const created = await authenticatedPost('/api/playthroughs/new', auth);
+    expect(created.status).toBe(201);
+    activePlaythroughId = (created.body as { playthroughId: string })
+      .playthroughId;
+    const triggered = await authenticatedPost(
+      '/api/triggers/zone_library_notice/interact',
+      auth,
+    ).send({ expectedVersion: 1 });
+    expect(triggered.status).toBe(200);
+    const chosen = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_01',
+      choiceId: 'choice_library_01_take',
+      expectedVersion: 2,
+      idempotencyKey: 'v1_to_v2_step_0001',
+    });
+    expect(chosen.status).toBe(200);
+    expect(chosen.body).toMatchObject({
+      version: 3,
+      currentNodeId: 'node_library_02',
+      layout: { id: 'layout_library_v1', layoutVersion: 1 },
+    });
+
+    const legacyLayoutRepository = dataSource.getRepository(SceneLayoutEntity);
+    const legacyBefore = await legacyLayoutRepository.findOneByOrFail({
+      id: 'layout_library_v1',
+    });
+    expect(legacyBefore.contentVersion).toBe('1.0.0');
+
+    // 用当前 v2.1.0 内容 seed：兼容范围内旧行保留
+    await seedDatabase(env, {
+      database: env.DB_TEST_DATABASE,
+      seedDemoAccount: true,
+    });
+
+    const legacyLayout = await legacyLayoutRepository.findOneByOrFail({
+      id: 'layout_library_v1',
+    });
+    expect(legacyLayout.contentVersion).toBe('1.0.0');
+    expect(legacyLayout.layoutJson).toEqual(legacyBefore.layoutJson);
+
+    const current = await request(server)
+      .get('/api/playthroughs/current')
+      .set('Cookie', auth.cookieHeader);
+    expect(current.status).toBe(200);
+    expect(current.body).toMatchObject({
+      hasActivePlaythrough: true,
+      playthrough: {
+        version: 3,
+        currentNodeId: 'node_library_02',
+        location: { id: 'loc_library' },
+        layout: {
+          id: 'layout_library_v3',
+          layoutVersion: 3,
+          compatibleFromVersion: 1,
+        },
+        fragments: [{ id: 'frag_library_notice' }],
+      },
+    });
+
+    // 继续推进一步：旧节点/选项仍在当前内容包中，v2 写路径应正常
+    const next = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_02',
+      choiceId: 'choice_library_02_continue',
+      expectedVersion: 3,
+      idempotencyKey: 'v1_to_v2_step_0002',
+    });
+    expect(next.status).toBe(200);
+    expect(next.body).toMatchObject({
+      version: 4,
+      currentNodeId: 'node_library_final',
+    });
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .findOneByOrFail({ playthroughId: activePlaythroughId, version: 4 }),
+    ).toMatchObject({
+      schemaVersion: 1,
+      contentVersion: '2.1.0',
+      locationId: 'loc_library',
+      layoutVersion: 3,
+    });
   });
 });

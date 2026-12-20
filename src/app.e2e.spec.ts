@@ -38,7 +38,9 @@ describe('engineering baseline (e2e)', () => {
   };
 
   beforeAll(async () => {
-    const env = loadEnv();
+    // 登录 e2e 只需要验证会话/CSRF 链路；把 bcrypt cost 降到 10 并让测试 hash
+    // 与之匹配，避免 AuthService 因 cost 低于配置值而触发高 cost 重哈希。
+    const env = { ...loadEnv(), PASSWORD_HASH_ROUNDS: 10 };
     const demoUser = {
       id: '1',
       username: 'demo_player',

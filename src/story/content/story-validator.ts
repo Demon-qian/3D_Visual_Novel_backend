@@ -55,6 +55,131 @@ export interface StoryGraphValidationOptions {
 
 export const DEFAULT_MAX_REACHABILITY_STATES = 10_000;
 
+/** 与前端漫游层保持一致的玩家碰撞尺寸，用于布局可达性校验。 */
+const LAYOUT_PLAYER_RADIUS = 0.35;
+const LAYOUT_PLAYER_HEIGHT = 1.7;
+const LAYOUT_GRID_STEP = 0.25;
+
+type BoxBounds = SceneLayoutContent['layout']['triggerZones'][number]['bounds'];
+
+function overlapsPlayerHeightAt(bounds: BoxBounds, feetY: number): boolean {
+  return (
+    bounds.minY < feetY + LAYOUT_PLAYER_HEIGHT && bounds.maxY > feetY
+  );
+}
+
+function overlapsCircle(
+  x: number,
+  z: number,
+  bounds: BoxBounds,
+): boolean {
+  const closestX = Math.min(Math.max(x, bounds.minX), bounds.maxX);
+  const closestZ = Math.min(Math.max(z, bounds.minZ), bounds.maxZ);
+  const dx = x - closestX;
+  const dz = z - closestZ;
+  return dx * dx + dz * dz < LAYOUT_PLAYER_RADIUS * LAYOUT_PLAYER_RADIUS;
+}
+
+function isBlockedAt(
+  layout: SceneLayoutContent['layout'],
+  x: number,
+  z: number,
+): boolean {
+  const feetY = layout.spawn.y;
+  const solids = [
+    ...layout.geometry.buildings,
+    ...layout.geometry.colliders,
+  ];
+  return solids.some(
+    (box) =>
+      overlapsPlayerHeightAt(box.bounds, feetY) &&
+      overlapsCircle(x, z, box.bounds),
+  );
+}
+
+function cellKey(gx: number, gz: number): string {
+  return `${gx}:${gz}`;
+}
+
+/**
+ * 从出生点出发按网格 BFS，判断玩家中心能否在 base 层到达触发区内部。
+ * 网格范围取出生点与触发区（含 0.5m 容差）的并集，避免只围绕触发区裁剪。
+ */
+function canReachZone(
+  layout: SceneLayoutContent['layout'],
+  zone: SceneLayoutContent['layout']['triggerZones'][number],
+): boolean {
+  const bounds = zone.bounds;
+  const margin = 0.5;
+  const spawn = layout.spawn;
+  const startGx = Math.round(spawn.x / LAYOUT_GRID_STEP);
+  const startGz = Math.round(spawn.z / LAYOUT_GRID_STEP);
+  if (isBlockedAt(layout, spawn.x, spawn.z)) {
+    return false;
+  }
+  const inZone = (x: number, z: number): boolean =>
+    x >= bounds.minX &&
+    x <= bounds.maxX &&
+    z >= bounds.minZ &&
+    z <= bounds.maxZ;
+  if (inZone(spawn.x, spawn.z)) {
+    return true;
+  }
+  const minGx = Math.min(
+    startGx,
+    Math.floor((bounds.minX - margin) / LAYOUT_GRID_STEP),
+  );
+  const maxGx = Math.max(
+    startGx,
+    Math.ceil((bounds.maxX + margin) / LAYOUT_GRID_STEP),
+  );
+  const minGz = Math.min(
+    startGz,
+    Math.floor((bounds.minZ - margin) / LAYOUT_GRID_STEP),
+  );
+  const maxGz = Math.max(
+    startGz,
+    Math.ceil((bounds.maxZ + margin) / LAYOUT_GRID_STEP),
+  );
+  const visited = new Set<string>([cellKey(startGx, startGz)]);
+  const queue: Array<[number, number]> = [[startGx, startGz]];
+  const directions: Array<[number, number]> = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (!current) {
+      break;
+    }
+    const [gx, gz] = current;
+    for (const [dx, dz] of directions) {
+      const nx = gx + dx;
+      const nz = gz + dz;
+      const key = cellKey(nx, nz);
+      if (visited.has(key)) {
+        continue;
+      }
+      if (nx < minGx || nx > maxGx || nz < minGz || nz > maxGz) {
+        continue;
+      }
+      const x = nx * LAYOUT_GRID_STEP;
+      const z = nz * LAYOUT_GRID_STEP;
+      if (isBlockedAt(layout, x, z)) {
+        continue;
+      }
+      if (inZone(x, z)) {
+        return true;
+      }
+      visited.add(key);
+      queue.push([nx, nz]);
+    }
+  }
+  return false;
+}
+
 /**
  * 校验已经通过 zod 的剧情内容包的图结构、引用与可达成规则。
  * 纯函数，不依赖 Nest/TypeORM/文件系统。
@@ -296,8 +421,18 @@ export function validateStoryGraph(
         `完成节点必须是 completed 类型：${zone.completedNodeId}（实际为 ${completedNode.nodeType}）`,
       );
     }
+    if (isBlockedAt(layout.layout, layout.layout.spawn.x, layout.layout.spawn.z)) {
+      addIssue(
+        `sceneLayouts.${layout.id}.layout.spawn`,
+        `出生点被建筑/碰撞体占用：${layout.id}`,
+      );
+    } else if (!canReachZone(layout.layout, zone)) {
+      addIssue(
+        zonePath,
+        `触发区从出生点不可达：${zone.id}（请检查建筑/碰撞体是否堵住通道）`,
+      );
+    }
   }
-
   for (const choice of content.storyChoices) {
     const sourceNode = nodeById.get(choice.nodeId);
     if (!sourceNode) {
