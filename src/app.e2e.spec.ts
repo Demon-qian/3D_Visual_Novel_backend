@@ -103,13 +103,15 @@ describe('engineering baseline (e2e)', () => {
     });
   });
 
-  it('sets baseline security headers on API responses', async () => {
+  it('sets baseline security headers on API responses (no HSTS outside production)', async () => {
     const response = await request(server).get('/api/health');
 
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['x-frame-options']).toBe('DENY');
     expect(response.headers['referrer-policy']).toBe('no-referrer');
     expect(response.headers['permissions-policy']).toContain('camera=()');
+    expect(response.headers['content-security-policy']).toBe("default-src 'self'");
+    expect(response.headers['strict-transport-security']).toBeUndefined();
   });
 
   it('rejects write requests from a foreign Origin or Referer with 403 ORIGIN_FORBIDDEN', async () => {
@@ -186,20 +188,48 @@ describe('engineering baseline (e2e)', () => {
   });
 
   it('login validates body and rejects wrong credentials', async () => {
-    const invalid = await request(server).post('/api/auth/login').send({});
+    const invalid = await request(server)
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:5173')
+      .send({});
     expect(invalid.status).toBe(400);
     expect(invalid.body).toMatchObject({ code: 'VALIDATION_FAILED' });
 
     const wrong = await request(server)
       .post('/api/auth/login')
+      .set('Origin', 'http://localhost:5173')
       .send({ username: 'demo_player', password: 'wrong-password' });
     expect(wrong.status).toBe(401);
     expect(wrong.body).toMatchObject({ code: 'INVALID_CREDENTIALS' });
   });
 
+  it('rejects login from forged or missing Origin/Referer (login CSRF)', async () => {
+    const forged = await request(server)
+      .post('/api/auth/login')
+      .set('Origin', 'https://evil.example')
+      .send({ username: 'demo_player', password: 'e2e-password' });
+    expect(forged.status).toBe(403);
+    expect(forged.body).toMatchObject({ code: 'ORIGIN_FORBIDDEN' });
+    expect(forged.headers['cache-control']).toBe('no-store');
+    expect(forged.headers.vary).toMatch(/Origin/);
+
+    const missing = await request(server)
+      .post('/api/auth/login')
+      .send({ username: 'demo_player', password: 'e2e-password' });
+    expect(missing.status).toBe(403);
+    expect(missing.body).toMatchObject({ code: 'ORIGIN_FORBIDDEN' });
+
+    const viaReferer = await request(server)
+      .post('/api/auth/login')
+      .set('Referer', 'http://localhost:5173/')
+      .send({ username: 'demo_player', password: 'e2e-password' });
+    expect(viaReferer.status).toBe(200);
+  });
+
   it('login issues signed HttpOnly session cookie + CSRF cookie, session works, CSRF guard protects writes, logout clears cookies', async () => {
     const login = await request(server)
       .post('/api/auth/login')
+      .set('Origin', 'http://localhost:5173')
       .send({ username: 'demo_player', password: 'e2e-password' });
 
     expect(login.status).toBe(200);

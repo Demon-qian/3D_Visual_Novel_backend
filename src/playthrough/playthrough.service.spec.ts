@@ -491,6 +491,44 @@ describe('PlaythroughService', () => {
       );
     });
 
+    it.each([
+      ['returns undefined', () => undefined],
+      ['returns a malformed object', () => ({ playthroughId: '1' })],
+      ['throws', () => {
+        throw new Error('boom');
+      }],
+    ])('maps a response migration that %s to 409 IDEMPOTENCY_RESPONSE_UNSUPPORTED', async (_name, migrate) => {
+      const migrations = new SchemaMigrationRegistry<
+        Record<string, unknown>,
+        PlaythroughStateDto
+      >(RESPONSE_SCHEMA_VERSION).register(
+        0,
+        migrate as unknown as (old: Record<string, unknown>) => PlaythroughStateDto,
+      );
+      const { repository, storyService, locationService, saveService, transactionRunner } =
+        createHarness();
+      const service = new PlaythroughService(
+        repository as unknown as PlaythroughRepository,
+        storyService as unknown as StoryService,
+        locationService as unknown as LocationService,
+        saveService as unknown as SaveService,
+        transactionRunner as unknown as TransactionRunner,
+        migrations,
+      );
+      repository.findByIdForUpdate.mockResolvedValue(
+        makePlaythrough({ version: 3 }),
+      );
+      repository.findChoiceLogByUserAndKey.mockResolvedValue(
+        makeLog({ legacy: true }, { responseSchemaVersion: 0 }),
+      );
+
+      await expectDomainError(
+        service.submitChoice('u1', dto),
+        'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
+        409,
+      );
+    });
+
     it('replays a legacy response through a registered response migration', async () => {
       const legacyResult = { legacy: true };
       const migrated = {

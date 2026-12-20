@@ -934,7 +934,7 @@ export function validateStoryPackageData(
     // 旧 schemaVersion 只有在注册了到当前版本的显式迁移函数时才允许进入内容包，
     // 迁移结果必须通过当前版本 schema 校验；内容包仍按声明版本落库供旧存档引用。
     let layoutData: unknown = layout.layout;
-    if (layout.schemaVersion !== CURRENT_LAYOUT_SCHEMA_VERSION) {
+    if (LAYOUT_SCHEMA_MIGRATIONS.needsMigration(layout.schemaVersion)) {
       if (!LAYOUT_SCHEMA_MIGRATIONS.hasMigration(layout.schemaVersion)) {
         layoutIssues.push({
           path: `sceneLayouts.${layout.id}.schemaVersion`,

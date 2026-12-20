@@ -76,34 +76,64 @@ const csrfCookieNameSchema = z
   )
   .default(DEFAULT_CSRF_COOKIE_NAME);
 
+/**
+ * TRUST_PROXY 不接受裸 true：trust proxy=true 会信任任意来源的 X-Forwarded-For，
+ * 登录限流键可被伪造绕过。只允许 false（默认）、受信代理拓扑关键字或明确的跳数。
+ */
 const trustProxySchema = z
-  .enum(['false', 'true', 'loopback', 'uniquelocal'], {
-    error: '必须为 false、true、loopback 或 uniquelocal',
-  })
+  .string()
+  .trim()
   .default('false')
-  .transform((value) => {
+  .superRefine((value, ctx) => {
+    if (value === 'false' || value === 'loopback' || value === 'uniquelocal') {
+      return;
+    }
+    if (/^[1-9]\d*$/.test(value)) {
+      return;
+    }
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        '必须为 false、loopback、uniquelocal 或正整数跳数（不接受 true，避免伪造 X-Forwarded-For 绕过限流）',
+    });
+  })
+  .transform((value): false | 'loopback' | 'uniquelocal' | number => {
     if (value === 'false') {
       return false;
     }
-    if (value === 'true') {
-      return true;
+    if (value === 'loopback' || value === 'uniquelocal') {
+      return value;
     }
-    return value;
+    return Number(value);
   });
 
 export const envSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // 必须显式设置：默认值会让生产部署漏配时按 development 运行，导致占位密钥、
+    // 非 Secure Cookie、演示账号等生产加固全部失效。
+    NODE_ENV: z.enum(['development', 'test', 'production'], {
+      error: '必须显式设置为 development、test 或 production',
+    }),
     PORT: portSchema,
     CORS_ORIGIN: z
       .string()
       .trim()
       .min(1, '不能为空')
-      .refine((value) => {
-        const origins = value
+      .transform((value) =>
+        value
           .split(',')
           .map((origin) => origin.trim())
-          .filter(Boolean);
+          .filter(Boolean)
+          .map((origin) => {
+            if (origin.includes('*') || !URL.canParse(origin)) {
+              return origin;
+            }
+            return new URL(origin).origin;
+          })
+          .join(','),
+      )
+      .refine((value) => {
+        const origins = value.split(',').filter(Boolean);
         return (
           origins.length > 0 &&
           origins.every((origin) => !origin.includes('*') && URL.canParse(origin))
@@ -178,24 +208,23 @@ export const envSchema = z
         message: '生产环境未启用 TLS（DB_SSL=true）时禁止开启 allowPublicKeyRetrieval',
       });
     }
-    if (env.NODE_ENV === 'production') {
-      if (PLACEHOLDER_SECRET_PATTERN.test(env.SESSION_SECRET)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['SESSION_SECRET'],
-          message: '生产环境禁止使用占位值',
-        });
-      }
-      env.SESSION_SECRET_PREVIOUS.forEach((secret, index) => {
-        if (PLACEHOLDER_SECRET_PATTERN.test(secret)) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['SESSION_SECRET_PREVIOUS', index],
-            message: '生产环境禁止使用占位值',
-          });
-        }
+    // 占位密钥在任何环境都拒绝：避免漏设 NODE_ENV 时公开示例值被用来伪造会话
+    if (PLACEHOLDER_SECRET_PATTERN.test(env.SESSION_SECRET)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_SECRET'],
+        message: '禁止使用占位值（请替换为至少 32 位的高熵随机字符串）',
       });
     }
+    env.SESSION_SECRET_PREVIOUS.forEach((secret, index) => {
+      if (PLACEHOLDER_SECRET_PATTERN.test(secret)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SESSION_SECRET_PREVIOUS', index],
+          message: '禁止使用占位值（请替换为至少 32 位的高熵随机字符串）',
+        });
+      }
+    });
   });
 
 export type Env = z.infer<typeof envSchema>;

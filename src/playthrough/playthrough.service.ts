@@ -754,7 +754,7 @@ export class PlaythroughService {
         '幂等键已用于不同的请求内容',
       );
     }
-    if (log.responseSchemaVersion !== RESPONSE_SCHEMA_VERSION) {
+    if (this.responseMigrations.needsMigration(log.responseSchemaVersion)) {
       if (!this.responseMigrations.hasMigration(log.responseSchemaVersion)) {
         throw new DomainException(
           HttpStatus.CONFLICT,
@@ -762,15 +762,31 @@ export class PlaythroughService {
           '幂等响应版本不受支持，请重新获取当前进度',
         );
       }
-      const migrated = this.responseMigrations.migrate(
-        log.responseSchemaVersion,
-        log.resultJson,
-      );
-      if (!migrated) {
+      let migrated: PlaythroughStateDto | null | undefined;
+      try {
+        migrated = this.responseMigrations.migrate(
+          log.responseSchemaVersion,
+          log.resultJson,
+        );
+      } catch {
         throw new DomainException(
           HttpStatus.CONFLICT,
           'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
           '幂等响应版本迁移失败，请重新获取当前进度',
+        );
+      }
+      // 迁移返回 null/undefined 或缺少关键字段一律视为失败，不重放旧结构
+      if (
+        !migrated ||
+        typeof migrated !== 'object' ||
+        typeof migrated.playthroughId !== 'string' ||
+        (migrated.status !== 'active' && migrated.status !== 'ended') ||
+        typeof migrated.version !== 'number'
+      ) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'IDEMPOTENCY_RESPONSE_UNSUPPORTED',
+          '幂等响应版本迁移结果不合法，请重新获取当前进度',
         );
       }
       return migrated;

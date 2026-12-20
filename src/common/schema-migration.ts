@@ -32,14 +32,17 @@ export class SchemaMigrationRegistry<Old, New> {
     return [...this.migrations.keys()].sort((left, right) => left - right);
   }
 
+  /** 是否需要迁移（与是否已注册迁移分开判断，避免用返回值 null 混淆两种语义）。 */
+  needsMigration(fromVersion: number): boolean {
+    return fromVersion !== this.currentVersion;
+  }
+
   /**
-   * 迁移到当前版本。当前版本直接返回 null（调用方无需迁移）；
-   * 旧版本未注册迁移或缺少迁移函数时抛错由调用方转换为业务错误。
+   * 迁移到当前版本：未注册迁移或迁移函数抛错时抛出异常。
+   * 迁移函数返回 null/undefined 是否合法由调用方结合 needsMigration 判断；
+   * 对旧版本调用本方法前应先用 needsMigration(fromVersion) 判断。
    */
-  migrate(fromVersion: number, data: Old): New | null {
-    if (fromVersion === this.currentVersion) {
-      return null;
-    }
+  migrate(fromVersion: number, data: Old): New {
     const migration = this.migrations.get(fromVersion);
     if (!migration) {
       throw new Error(

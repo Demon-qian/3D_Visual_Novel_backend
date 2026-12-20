@@ -30,10 +30,11 @@ describe('validateEnv', () => {
     expect(env.CSRF_COOKIE_NAME).toBe('vn_csrf');
   });
 
-  it('defaults NODE_ENV to development', () => {
-    const env = validateEnv({ ...baseEnv, NODE_ENV: undefined });
-
-    expect(env.NODE_ENV).toBe('development');
+  it('requires NODE_ENV to be set explicitly (no development default)', () => {
+    expect(() => validateEnv({ ...baseEnv, NODE_ENV: undefined })).toThrow(
+      /NODE_ENV: 必须显式设置为 development、test 或 production/,
+    );
+    expect(() => validateEnv({ ...baseEnv, NODE_ENV: 'prod' })).toThrow(/NODE_ENV/);
   });
 
   it.each(['abc', '3000.5', '0', '65536', '', '  '])('rejects invalid PORT %p', (port) => {
@@ -158,11 +159,11 @@ describe('validateEnv', () => {
     );
   });
 
-  it('allows placeholder SESSION_SECRET outside production but rejects it in production', () => {
+  it('rejects placeholder SESSION_SECRET in every environment', () => {
     const placeholder = 'replace-with-at-least-32-characters-random-secret';
 
-    expect(validateEnv({ ...baseEnv, SESSION_SECRET: placeholder }).SESSION_SECRET).toBe(
-      placeholder,
+    expect(() => validateEnv({ ...baseEnv, SESSION_SECRET: placeholder })).toThrow(
+      /SESSION_SECRET: 禁止使用占位值/,
     );
     expect(() =>
       validateEnv({
@@ -171,7 +172,14 @@ describe('validateEnv', () => {
         DB_PASSWORD: 'strong-password',
         SESSION_SECRET: placeholder,
       }),
-    ).toThrow(/SESSION_SECRET: 生产环境禁止使用占位值/);
+    ).toThrow(/SESSION_SECRET: 禁止使用占位值/);
+    expect(() =>
+      validateEnv({
+        ...baseEnv,
+        NODE_ENV: 'test',
+        SESSION_SECRET: 'dev-only-secret-that-is-long-enough-1234',
+      }),
+    ).toThrow(/SESSION_SECRET: 禁止使用占位值/);
   });
 
   it('parses SESSION_SECRET_PREVIOUS and validates each old secret', () => {
@@ -195,7 +203,7 @@ describe('validateEnv', () => {
         DB_PASSWORD: 'strong-password',
         SESSION_SECRET_PREVIOUS: 'replace-with-at-least-32-characters-random-secret',
       }),
-    ).toThrow(/SESSION_SECRET_PREVIOUS.*生产环境禁止使用占位值/);
+    ).toThrow(/SESSION_SECRET_PREVIOUS.*禁止使用占位值/);
   });
 
   it('defaults and validates SESSION_TTL_SECONDS within 300-2592000', () => {
@@ -299,17 +307,36 @@ describe('validateEnv', () => {
     expect(validateEnv(productionBase).DB_ALLOW_PUBLIC_KEY_RETRIEVAL).toBeUndefined();
   });
 
-  it('defaults TRUST_PROXY to false and accepts explicit proxy topologies', () => {
+  it('defaults TRUST_PROXY to false and only accepts explicit topologies or hop counts', () => {
     expect(validateEnv(baseEnv).TRUST_PROXY).toBe(false);
-    expect(validateEnv({ ...baseEnv, TRUST_PROXY: 'true' }).TRUST_PROXY).toBe(true);
     expect(validateEnv({ ...baseEnv, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe(
       'loopback',
     );
     expect(
       validateEnv({ ...baseEnv, TRUST_PROXY: 'uniquelocal' }).TRUST_PROXY,
     ).toBe('uniquelocal');
-    expect(() => validateEnv({ ...baseEnv, TRUST_PROXY: 'proxy' })).toThrow(
-      /TRUST_PROXY/,
+    expect(validateEnv({ ...baseEnv, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(validateEnv({ ...baseEnv, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(2);
+  });
+
+  it.each(['true', 'proxy', '0', '-1', '1.5', ''])(
+    'rejects unsafe or invalid TRUST_PROXY %p',
+    (value) => {
+      expect(() => validateEnv({ ...baseEnv, TRUST_PROXY: value })).toThrow(
+        /TRUST_PROXY/,
+      );
+    },
+  );
+
+  it('normalizes CORS_ORIGIN entries to URL.origin (trailing slash, case, default port)', () => {
+    const env = validateEnv({
+      ...baseEnv,
+      CORS_ORIGIN:
+        'HTTP://LocalHost:5173/, https://Game.Example.com:443/path',
+    });
+
+    expect(env.CORS_ORIGIN).toBe(
+      'http://localhost:5173,https://game.example.com',
     );
   });
 });

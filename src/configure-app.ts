@@ -20,8 +20,15 @@ export function configureApp(app: INestApplication): Env {
   expressApp.set('trust proxy', env.TRUST_PROXY);
   app.use(requestIdMiddleware);
   app.use(requestLogMiddleware);
-  app.use(securityHeadersMiddleware);
+  app.use(securityHeadersMiddleware(env));
   app.use(createOriginCheckMiddleware(normalizeOriginList(env.CORS_ORIGIN)));
+  // 登录是未认证写接口：强制要求 Origin/Referer 命中白名单，防止 login CSRF
+  app.use(
+    '/api/auth/login',
+    createOriginCheckMiddleware(normalizeOriginList(env.CORS_ORIGIN), {
+      requireOrigin: true,
+    }),
+  );
   app.use('/api/auth', (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     next();

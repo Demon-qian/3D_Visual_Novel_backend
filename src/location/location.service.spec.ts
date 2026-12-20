@@ -156,6 +156,32 @@ describe('LocationService.assertSnapshotLayoutCompatible schema migrations', () 
     ).resolves.toBeUndefined();
   });
 
+  it('rejects a layout migration returning undefined or throwing', async () => {
+    for (const migrate of [
+      () => undefined as unknown as LayoutContent,
+      () => {
+        throw new Error('boom');
+      },
+    ]) {
+      const migrations = new SchemaMigrationRegistry<unknown, LayoutContent>(1)
+        .register(0, migrate);
+      const service = new LocationService(
+        {
+          findCurrentLayout: jest.fn().mockResolvedValue(currentLayout()),
+          findLayoutByVersion: jest.fn().mockResolvedValue(legacySnapshotLayout),
+        } as unknown as LocationRepository,
+        migrations,
+      );
+
+      await expect(
+        service.assertSnapshotLayoutCompatible('loc_library', 1),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: 'LAYOUT_SCHEMA_UNSUPPORTED',
+      });
+    }
+  });
+
   it('rejects a migrated legacy layout that does not pass the current schema', async () => {
     const migrations = new SchemaMigrationRegistry<unknown, LayoutContent>(1)
       .register(0, () => ({ spawn: {} }) as unknown as LayoutContent);

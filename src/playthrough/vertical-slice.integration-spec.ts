@@ -95,6 +95,7 @@ describe('vertical slice (real MySQL)', () => {
   async function login(): Promise<AuthContext> {
     const response = await request(server)
       .post('/api/auth/login')
+      .set('Origin', 'http://localhost:5173')
       .send({ username: 'demo_player', password: demoPassword });
     expect(response.status).toBe(200);
     const setCookies = getSetCookies(response.headers['set-cookie']);

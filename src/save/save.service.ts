@@ -31,6 +31,29 @@ export interface SnapshotJsonV1 {
   fragmentIds: string[];
 }
 
+/** 当前快照结构（schemaVersion=1）的运行时校验，用于迁移结果验收。 */
+export function isSnapshotJsonV1(value: unknown): value is SnapshotJsonV1 {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  const status = record.status;
+  const isStringOrNull = (item: unknown): boolean =>
+    item === null || typeof item === 'string';
+  return (
+    (status === 'active' || status === 'ended') &&
+    typeof record.locationId === 'string' &&
+    typeof record.layoutVersion === 'number' &&
+    Number.isInteger(record.layoutVersion) &&
+    isStringOrNull(record.currentNodeId) &&
+    isStringOrNull(record.endingNodeId) &&
+    Array.isArray(record.consumedNodeIds) &&
+    record.consumedNodeIds.every((item) => typeof item === 'string') &&
+    Array.isArray(record.fragmentIds) &&
+    record.fragmentIds.every((item) => typeof item === 'string')
+  );
+}
+
 export interface CreateCheckpointInput {
   playthrough: PlaythroughEntity;
   consumedNodeIds: readonly string[];
@@ -134,7 +157,7 @@ export class SaveService {
     snapshot: SaveSnapshotEntity,
     manifest: StoryManifest,
   ): Record<string, unknown> {
-    if (snapshot.schemaVersion !== manifest.schemaVersion) {
+    if (this.migrations.needsMigration(snapshot.schemaVersion)) {
       if (!this.migrations.hasMigration(snapshot.schemaVersion)) {
         throw new DomainException(
           HttpStatus.CONFLICT,
@@ -142,7 +165,14 @@ export class SaveService {
           `存档快照 schemaVersion ${snapshot.schemaVersion} 不受支持`,
         );
       }
-      let migrated: Record<string, unknown> | null;
+      if (manifest.schemaVersion !== this.migrations.currentVersion) {
+        throw new DomainException(
+          HttpStatus.CONFLICT,
+          'SAVE_SCHEMA_UNSUPPORTED',
+          `不支持的 manifest schemaVersion：${manifest.schemaVersion}`,
+        );
+      }
+      let migrated: Record<string, unknown> | null | undefined;
       try {
         migrated = this.migrations.migrate(
           snapshot.schemaVersion,
@@ -155,14 +185,21 @@ export class SaveService {
           `存档快照 schemaVersion ${snapshot.schemaVersion} 迁移失败`,
         );
       }
-      if (manifest.schemaVersion !== this.migrations.currentVersion) {
+      // 迁移返回 null/undefined 或结构不合法一律视为失败，不能把旧数据标成新 schema
+      if (
+        migrated === null ||
+        migrated === undefined ||
+        typeof migrated !== 'object' ||
+        Array.isArray(migrated) ||
+        !isSnapshotJsonV1(migrated)
+      ) {
         throw new DomainException(
           HttpStatus.CONFLICT,
           'SAVE_SCHEMA_UNSUPPORTED',
-          `不支持的 manifest schemaVersion：${manifest.schemaVersion}`,
+          `存档快照 schemaVersion ${snapshot.schemaVersion} 迁移结果不合法`,
         );
       }
-      snapshot.snapshotJson = migrated ?? snapshot.snapshotJson;
+      snapshot.snapshotJson = migrated;
       snapshot.schemaVersion = manifest.schemaVersion;
     }
     const versionInRange =

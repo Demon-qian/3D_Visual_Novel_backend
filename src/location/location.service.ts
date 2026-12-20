@@ -125,7 +125,7 @@ export class LocationService {
         `存档布局版本 ${snapshotLayoutVersion} 不在当前兼容范围内`,
       );
     }
-    if (snapshotLayout.schemaVersion !== current.schemaVersion) {
+    if (this.layoutMigrations.needsMigration(snapshotLayout.schemaVersion)) {
       const migratable =
         current.schemaVersion === CURRENT_LAYOUT_SCHEMA_VERSION &&
         this.layoutMigrations.hasMigration(snapshotLayout.schemaVersion);
@@ -144,7 +144,7 @@ export class LocationService {
           `不支持的布局 schemaVersion：${current.schemaVersion}`,
         );
       }
-      let migrated: LayoutContent | null;
+      let migrated: LayoutContent | null | undefined;
       try {
         migrated = this.layoutMigrations.migrate(
           snapshotLayout.schemaVersion,

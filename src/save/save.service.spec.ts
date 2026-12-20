@@ -122,6 +122,45 @@ describe('SaveService.assertSnapshotCompatible', () => {
     }
   });
 
+  it.each([
+    ['returns undefined', () => undefined],
+    ['returns null', () => null],
+    ['returns a malformed object', () => ({ status: 'active', locationId: 1 })],
+  ])('rejects a migration that %s with 409 SAVE_SCHEMA_UNSUPPORTED', (_name, migrate) => {
+    const migrations = new SchemaMigrationRegistry<
+      Record<string, unknown>,
+      Record<string, unknown>
+    >(1).register(0, migrate as unknown as (old: Record<string, unknown>) => Record<string, unknown>);
+    const snapshot = makeSnapshot({ schemaVersion: 0 });
+
+    try {
+      serviceWith(migrations).assertSnapshotCompatible(snapshot, manifest);
+      throw new Error('expected rejection');
+    } catch (error) {
+      expect(error).toBeInstanceOf(DomainException);
+      expect((error as DomainException).code).toBe('SAVE_SCHEMA_UNSUPPORTED');
+      expect((error as DomainException).getStatus()).toBe(409);
+    }
+    // 失败时不能把旧数据标成新 schema
+    expect(snapshot.schemaVersion).toBe(0);
+  });
+
+  it('rejects a migration that throws and keeps the original schemaVersion', () => {
+    const migrations = new SchemaMigrationRegistry<
+      Record<string, unknown>,
+      Record<string, unknown>
+    >(1).register(0, () => {
+      throw new Error('boom');
+    });
+    const snapshot = makeSnapshot({ schemaVersion: 0, snapshotJson: { legacy: true } });
+
+    expect(() =>
+      serviceWith(migrations).assertSnapshotCompatible(snapshot, manifest),
+    ).toThrow(/迁移失败/);
+    expect(snapshot.schemaVersion).toBe(0);
+    expect(snapshot.snapshotJson).toEqual({ legacy: true });
+  });
+
   it('rejects content outside the manifest compatibility range and future schema', () => {
     expect(() =>
       serviceWith().assertSnapshotCompatible(
