@@ -29,7 +29,11 @@
     "text": "将收集到的碎片拼合，读出完整约定",
     "nextNodeId": "ending_library_true",
     "sortOrder": 0,
-    "prerequisite": { "type": "fragment_count", "op": "gte", "value": 4 }
+    "prerequisite": {
+      "type": "fragment_count",
+      "op": "gte",
+      "value": 4
+    }
   },
   {
     "id": "choice_library_final_normal",
@@ -37,7 +41,11 @@
     "text": "合上便签，把未竟的谜题留在原地",
     "nextNodeId": "ending_library_normal",
     "sortOrder": 1,
-    "prerequisite": { "type": "fragment_count", "op": "lt", "value": 4 }
+    "prerequisite": {
+      "type": "fragment_count",
+      "op": "lt",
+      "value": 4
+    }
   },
   {
     "id": "choice_building_bb_01_read",
@@ -164,6 +172,70 @@
     "nodeId": "node_rooftop_fn_04",
     "text": "收好底片，完成天台漫游",
     "nextNodeId": null,
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_bb_01_side",
+    "nodeId": "node_building_bb_01",
+    "text": "先看看窗台上的灰",
+    "nextNodeId": "node_building_bb_01_side",
+    "sortOrder": 1,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_bb_01_side_back",
+    "nodeId": "node_building_bb_01_side",
+    "text": "回到黑板前",
+    "nextNodeId": "node_building_bb_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_lk_01_side",
+    "nodeId": "node_building_lk_01",
+    "text": "翻看柜顶的旧信封",
+    "nextNodeId": "node_building_lk_01_side",
+    "sortOrder": 1,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_building_lk_01_side_back",
+    "nodeId": "node_building_lk_01_side",
+    "text": "把信封放回原处，拉动柜门",
+    "nextNodeId": "node_building_lk_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_tk_01_side",
+    "nodeId": "node_rooftop_tk_01",
+    "text": "查看水箱上的便利贴",
+    "nextNodeId": "node_rooftop_tk_01_side",
+    "sortOrder": 1,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_tk_01_side_back",
+    "nodeId": "node_rooftop_tk_01_side",
+    "text": "继续翻看纸箱里的磁带",
+    "nextNodeId": "node_rooftop_tk_02",
+    "sortOrder": 0,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_fn_01_side",
+    "nodeId": "node_rooftop_fn_01",
+    "text": "先看一眼围栏外的灯火",
+    "nextNodeId": "node_rooftop_fn_01_side",
+    "sortOrder": 1,
+    "prerequisite": null
+  },
+  {
+    "id": "choice_rooftop_fn_01_side_back",
+    "nodeId": "node_rooftop_fn_01_side",
+    "text": "回到铁丝网旁取出底片",
+    "nextNodeId": "node_rooftop_fn_02",
     "sortOrder": 0,
     "prerequisite": null
   }

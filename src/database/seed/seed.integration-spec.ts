@@ -89,12 +89,12 @@ describe('content and demo user seed (real MySQL)', () => {
       seedDemoAccount: true,
     });
     expect(first.content).toEqual({
-      contentVersion: '2.1.0',
+      contentVersion: '2.2.0',
       locations: 3,
       fragments: 5,
       sceneLayouts: 3,
-      storyNodes: 26,
-      storyChoices: 21,
+      storyNodes: 30,
+      storyChoices: 29,
     });
     expect(first.demoUser).toEqual({
       username: DEMO_ACCOUNT.username,
@@ -108,13 +108,13 @@ describe('content and demo user seed (real MySQL)', () => {
     expect(location).toMatchObject({
       name: '图书馆',
       sortOrder: 1,
-      contentVersion: '2.1.0',
+      contentVersion: '2.2.0',
     });
 
     const layout = await dataSource
       .getRepository(SceneLayoutEntity)
       .findOneByOrFail({ id: 'layout_library_v3' });
-    expect(layout.contentVersion).toBe('2.1.0');
+    expect(layout.contentVersion).toBe('2.2.0');
     expect(layout.layoutJson).toEqual(
       must(expectedContent.sceneLayouts[0]).layout,
     );
@@ -131,8 +131,8 @@ describe('content and demo user seed (real MySQL)', () => {
     expect(await locationRepository.count()).toBe(3);
     expect(await dataSource.getRepository(FragmentEntity).count()).toBe(5);
     expect(await dataSource.getRepository(SceneLayoutEntity).count()).toBe(3);
-    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(26);
-    expect(await dataSource.getRepository(StoryChoiceEntity).count()).toBe(21);
+    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(30);
+    expect(await dataSource.getRepository(StoryChoiceEntity).count()).toBe(29);
 
     const userRepository = dataSource.getRepository(UserEntity);
     expect(await userRepository.count()).toBe(1);
@@ -162,7 +162,7 @@ describe('content and demo user seed (real MySQL)', () => {
     });
     expect(await userRepository.count()).toBe(1);
     expect(await locationRepository.count()).toBe(3);
-    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(26);
+    expect(await dataSource.getRepository(StoryNodeEntity).count()).toBe(30);
   });
 
   it('skips demo account when disabled and refuses it in production', async () => {
@@ -235,7 +235,7 @@ describe('content and demo user seed (real MySQL)', () => {
       id: 'loc_library',
     });
     expect(currentLocation.name).toBe('图书馆');
-    expect(currentLocation.contentVersion).toBe('2.1.0');
+    expect(currentLocation.contentVersion).toBe('2.2.0');
 
     const legacyLocation = await locationRepository.findOneByOrFail({
       id: 'loc_legacy',

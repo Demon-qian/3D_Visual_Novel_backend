@@ -232,5 +232,41 @@
     "speaker": null,
     "text": "围栏边的底片回忆已经留存，城市灯火在脚下铺开。",
     "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_bb_01_side",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "窗台积着一层薄灰，有人用指尖在灰里画过一只纸飞机，机头指向走廊尽头。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_building_lk_01_side",
+    "locationId": "loc_old_building",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "柜顶落着一只旧信封，封口没有粘合，里面滑出半张空白的值日表。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_tk_01_side",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "水箱外壳上贴着一张被雨水泡皱的便利贴，字迹只剩下半行“记得带伞”。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_rooftop_fn_01_side",
+    "locationId": "loc_rooftop",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "围栏外的楼群亮起零星灯火，风里夹着远处操场广播收尾的杂音。",
+    "rewardFragmentId": null
   }
 ]

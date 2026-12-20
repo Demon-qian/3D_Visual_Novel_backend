@@ -373,7 +373,7 @@ describe('vertical slice (real MySQL)', () => {
     expect(snapshots[2]).toMatchObject({
       version: 3,
       schemaVersion: 1,
-      contentVersion: '2.1.0',
+      contentVersion: '2.2.0',
       status: 'active',
       locationId: 'loc_library',
       layoutVersion: 3,
@@ -923,7 +923,7 @@ describe('vertical slice (real MySQL)', () => {
               schemaVersion: 1,
               compatibleFromVersion: 4,
               layoutJson: current.layoutJson,
-              contentVersion: '2.1.0',
+              contentVersion: '2.2.0',
             }),
           );
         },
@@ -999,6 +999,44 @@ describe('vertical slice (real MySQL)', () => {
           testCase.state === 'roaming' ? null : 'node_library_01',
       });
     }
+  });
+
+  it('follows an optional side branch and returns to the main chain', async () => {
+    const { auth } = await createRoaming();
+
+    const version = await playTriggerChain(auth, {
+      locationId: 'loc_old_building',
+      zoneId: 'zone_building_blackboard',
+      entryNodeId: 'node_building_bb_01',
+      choices: [
+        'choice_building_bb_01_side',
+        'choice_building_bb_01_side_back',
+        'choice_building_bb_02_next',
+        'choice_building_bb_03_next',
+        'choice_building_bb_04_done',
+      ],
+      startVersion: 1,
+      keyPrefix: 'slice_side_bb',
+    });
+
+    const current = await request(server)
+      .get('/api/playthroughs/current')
+      .set('Cookie', auth.cookieHeader);
+    expect(current.status).toBe(200);
+    expect(current.body).toMatchObject({
+      hasActivePlaythrough: true,
+      playthrough: {
+        version,
+        currentNodeId: null,
+        location: { id: 'loc_old_building' },
+        fragments: [
+          {
+            id: 'frag_chalk_note',
+            name: '半块粉笔与字条',
+          },
+        ],
+      },
+    });
   });
 
   it('upgrades a v1 save to v2 content and keeps layout compatibility explicit', async () => {
@@ -1097,7 +1135,7 @@ describe('vertical slice (real MySQL)', () => {
         .findOneByOrFail({ playthroughId: activePlaythroughId, version: 4 }),
     ).toMatchObject({
       schemaVersion: 1,
-      contentVersion: '2.1.0',
+      contentVersion: '2.2.0',
       locationId: 'loc_library',
       layoutVersion: 3,
     });
