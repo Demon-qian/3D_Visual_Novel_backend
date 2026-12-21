@@ -20,6 +20,7 @@
     "test:watch": "jest --watch",
     "test:integration": "jest --runInBand --config jest.integration.config.js",
     "validate:story": "ts-node src/story/validate-story.ts",
+    "check:production": "ts-node src/config/production-config-check.ts",
     "seed": "ts-node src/database/seed-cli.ts",
     "seed:test": "ts-node src/database/seed-cli.ts --test",
     "openapi:generate": "ts-node src/generate-openapi.ts",

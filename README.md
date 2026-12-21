@@ -16,6 +16,45 @@
 - `SEED_DEMO_ACCOUNT` / `SEED_DEMO_PASSWORD`：演示账号 seed 开关与密码；默认只在 development/test 启用，密码只从 env 读取（`.env.example` 仅提供开发默认示例 `VnDemo@2026`）
 - `ALLOW_TEST_DB_TRUNCATE`：集成测试清表护栏开关，默认 `false`；仅当测试库名不以 `_test` 结尾时才允许显式设为 `true`
 
+> 注：`docs/测试与可执行信任体系升级方案.md` 中的“架构 ESLint 边界 / 测试库初始化脚本 / 证据映射”等条目属于后续工程治理建议，当前未落地；发布口径以 `plans/发布验收清单.md` 与 `plans/阶段一-工程底座与契约基线.md` 的实际验收记录为准。
+
+### 生产部署必填 env 与部署前检查
+
+部署前必须至少满足下表；`npm run check:production` 会在启动前一次性核对并列出全部问题（脚本不连接数据库、不启动服务）：
+
+| 配置项 | 生产要求 | 不满足时 |
+|---|---|---|
+| `NODE_ENV` | 必须显式 `production`（无默认值） | 启动失败 `NODE_ENV` 校验不通过 |
+| `SESSION_SECRET` | 高熵随机值，长度 ≥ 43、字符熵 ≥ 3.5 bits/char，不含占位词（推荐 `node -e "crypto.randomBytes(32).toString('hex')"`） | 启动失败 / `check:production` 拒绝 |
+| `SESSION_SECRET_PREVIOUS` | 留空或逗号分隔的旧密钥，每个同样满足长度/熵/非占位 | 同上 |
+| `COOKIE_SECURE` | 必须 `true` | 启动失败 |
+| `COOKIE_SAMESITE` | `Strict` / `Lax` / `None`；选 `None` 时 `COOKIE_SECURE` 必须为 `true` | 启动失败 |
+| `CORS_ORIGIN` | 逗号分隔的合法来源，禁止通配符；加载时按 `URL.origin` 归一化（尾斜杠/大小写/默认端口不影响匹配） | 启动失败；写请求与登录被 `403 ORIGIN_FORBIDDEN` |
+| `TRUST_PROXY` | 仅 `false` / `loopback` / `uniquelocal` / 正整数跳数；**绝不接受裸 `true`**；反向代理后按实际跳数配置（如 `TRUST_PROXY=1`） | 启动失败；`false` 时经代理的请求共享代理 IP，登录限流退化为全局共享 |
+| `SEED_DEMO_ACCOUNT` | `false` 或留空（production 禁止 `true`） | 启动失败 |
+| `SEED_DEMO_PASSWORD` | 生产 `SEED_DEMO_ACCOUNT` 关闭时可留空 | 启用演示账号时缺少密码会报错 |
+| `DB_PASSWORD` | 生产必须非空 | 启动失败 |
+| `DB_SSL` + `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | 生产未启用 `DB_SSL=true` 时禁止显式开启 `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true`；不设置该开关时按环境默认（production 默认关闭） | 启动失败 |
+| `DB_SYNCHRONIZE` | 必须 `false`（建表只走 migration） | 启动失败 |
+
+```bash
+# 部署前检查（默认读取 .env，可用 --env-file 指定环境文件；失败非零退出并列出问题）
+npm run check:production
+npm run check:production -- --env-file /path/to/production.env
+# 成功后按需执行迁移/构建后启动
+npm run migration:run && npm run build && npm run start:prod
+```
+
+**登录接口的 Origin/Referer 要求**：`POST /api/auth/login` 强制要求 `Origin`（或 `Referer`）命中 `CORS_ORIGIN` 白名单，两者都没有同样返回 `403 ORIGIN_FORBIDDEN`（防 login CSRF）。因此用 `curl` 调试登录必须显式带白名单内的 `Origin` 头，例如：
+
+```bash
+curl -i -X POST http://localhost:3000/api/auth/login \
+  -H 'Origin: http://localhost:5173' -H 'Content-Type: application/json' \
+  -d '{"username":"demo_player","password":"VnDemo@2026"}'
+```
+
+写请求（`/api/playthroughs/*`、`/api/triggers/*`、`POST /api/auth/logout`）除需带 `X-CSRF-Token`（值等于登录下发的 CSRF Cookie 与会话内嵌 token）外，若带 `Origin`/`Referer` 也必须命中白名单；非浏览器客户端的只读接口不受此限制。`npm audit` 结果在 CI `audit` job 中作为可见门槛。
+
 ## 常用命令
 
 ```bash
@@ -28,6 +67,7 @@ npm run lint
 npm run typecheck
 npm run test             # 单元测试，不依赖 MySQL
 npm run validate:story   # 校验 content/story 的 manifest、JSON schema 与剧情图（不依赖 MySQL）
+npm run check:production # 生产配置 smoke 检查（默认 .env；--env-file 指定文件；不连库不启动服务）
 npm run verify           # lint + typecheck + test + validate:story + build + openapi:check（不依赖 MySQL）
 npm run migration:run        # 开发库 vn_game
 npm run migration:run:test   # 测试库 vn_game_test
@@ -129,7 +169,7 @@ npm run test:integration
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
 - 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion`、历史行占用唯一键时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局（普通结局与最终选项前置条件拒绝、跨地点收集碎片达成真结局）、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、跨用户归属 403、过期版本 409、非法选项/错误节点/对话中触发其他区域或切地点 422、已完成触发区只读返回固定完成节点、checkpoint 不兼容/不一致拒绝、旧 `schemaVersion=0` 快照读写拒绝且不改状态、事务回滚）。
-- CI：`.github/workflows/ci.yml` 的 `verify` / `integration` job 均先 `cp .env.example .env` 并用 `node -e crypto.randomBytes` 生成随机 `SESSION_SECRET` 覆盖 `.env` 中的占位值（占位密钥在任何环境都会被环境校验拒绝），再执行 `npm run verify` 与 `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
+- CI：`.github/workflows/ci.yml` 的 `verify` / `integration` job 均先 `cp .env.example .env` 并用 `node -e crypto.randomBytes` 生成随机 `SESSION_SECRET` 覆盖 `.env` 中的占位值（占位密钥在任何环境都会被环境校验拒绝），再执行 `npm run verify` 与 `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。另有独立 `audit` job 执行 `npm audit --omit=dev --audit-level=moderate`（生产依赖 0 漏洞；devDependencies 传递的 moderate 告警需 @nestjs/cli 12 breaking 升级，记录为后续项）。
 
 ## 已完成状态与后续阶段
 
@@ -137,7 +177,8 @@ npm run test:integration
 - 内容状态：`content/story` 已扩展至 v2.2.0（3 地点、5 触发区、5 碎片、30 节点、29 选项、双结局），三个地点布局均带程序化几何（图书馆 `layout_library_v3`，旧教学楼/天台 v2）；`validate:story` 额外校验出生点无遮挡与触发区可达；v1 存档可在 v2 内容下无损继续（旧布局行保留、`compatibleFromVersion=1`）。
 - 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；大厅已展示碎片图鉴与各地点探索进度（`GET /api/playthroughs/current/progress`）。
 - 阶段四收尾（2026-12-21）：旧存档迁移方案确认为“当前无旧 schema 需要迁移，三个迁移注册表默认空表，未注册即 409 严格拒绝、不静默迁移/重置”，不新增演示迁移或破坏性升级；单测断言三处默认空表，集成测试补旧 `schemaVersion=0` 快照读写拒绝且状态不变。将来需要破坏性 schema 升级时，在对应 `SchemaMigrationRegistry.register()` 注册显式迁移并同步版本/兼容声明与测试。
-- 阶段五联调狗粮（2026-12-21，已完成）：真实 MySQL 集成测试补普通结局与前置条件拒绝、跨用户归属、版本冲突、非法选项/节点/状态、已完成触发区只读、旧 schema 拒绝等覆盖（3 suites / 40 tests）；真实浏览器走查（内置浏览器 + CDP 模拟 Pointer Lock）跑通登录恢复—新游戏—三地点走位绕行与触发—侧分支回主链—普通结局—刷新恢复—跨三地点 5 碎片真结局（version 32）—大厅图鉴与事实源一致—图鉴 409 失败态与重试，控制台无 error/warn；后端 `npm run verify` 22 suites / 243 tests、`openapi:check` 一致。
-- 已知剩余项：桌面真实 Pointer Lock/鼠标转向手感以人工确认为准（内置浏览器用 CDP 模拟锁定完成验收）；`CORS_ORIGIN` 未包含的源（如 `http://127.0.0.1:5173`）访问写接口会被 `ORIGIN_FORBIDDEN` 拒绝，本地联调请使用 `http://localhost:5173` 或显式加入白名单（白名单条目会按 `URL.origin` 归一化，尾斜杠/大小写/默认端口不影响匹配）；3D 美术级建模与图鉴展示优化未开始。
+- 阶段五联调狗粮（2026-12-21，已完成）：真实 MySQL 集成测试补普通结局与前置条件拒绝、跨用户归属、版本冲突、非法选项/节点/状态、已完成触发区只读、旧 schema 拒绝等覆盖（3 suites / 40 tests）；真实浏览器走查（内置浏览器 + CDP 模拟 Pointer Lock）跑通登录恢复—新游戏—三地点走位绕行与触发—侧分支回主链—普通结局—刷新恢复—跨三地点 5 碎片真结局（version 32）—大厅图鉴与事实源一致—图鉴 409 失败态与重试，控制台无 error/warn；后端 `npm run verify` 22 suites / 252 tests（含生产配置 smoke 检查单测 9 条）、`openapi:check` 一致；`npm audit --omit=dev --audit-level=moderate` 0 漏洞。
+- 最终收尾（2026-12-21）：新增 `npm run check:production` 生产配置 smoke 检查（`src/config/env.ts` 的 `checkProductionConfig` + `src/config/production-config-check.ts` CLI，覆盖 NODE_ENV/SESSION_SECRET 高熵/Secure/SameSite/CORS 归一化/TRUST_PROXY/SEED_DEMO_ACCOUNT/DB_SSL 组合）；README 增加“生产部署必填 env”表格与 login Origin/curl 说明；`docs/数据库设计.md` 3.10 写明 `save_snapshot` 首期不裁剪与后续裁剪约束；CI 增加 `audit` job；新增 `plans/发布验收清单.md` 统一发布口径。
+- 已知剩余项：桌面真实 Pointer Lock/鼠标转向手感以人工确认为准（内置浏览器用 CDP 模拟锁定完成验收）；`CORS_ORIGIN` 未包含的源（如 `http://127.0.0.1:5173`）访问写接口会被 `ORIGIN_FORBIDDEN` 拒绝，本地联调请使用 `http://localhost:5173` 或显式加入白名单（白名单条目会按 `URL.origin` 归一化，尾斜杠/大小写/默认端口不影响匹配）；3D 美术级建模与图鉴展示优化未开始；`save_snapshot` 裁剪、架构级 ESLint 边界与信任体系升级属于后续扩展（见 `plans/发布验收清单.md` 第 5 节）。
 
-实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。
+实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md` 与 `plans/发布验收清单.md`。

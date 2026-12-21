@@ -246,3 +246,78 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
   return result.data;
 }
+
+/** 字符级 Shannon 熵（bits/char）；仅作为生产密钥低熵的显式拒绝信号。 */
+export function shannonEntropyBitsPerChar(value: string): number {
+  if (value.length === 0) {
+    return 0;
+  }
+  const counts = new Map<string, number>();
+  for (const char of value) {
+    counts.set(char, (counts.get(char) ?? 0) + 1);
+  }
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const probability = count / value.length;
+    entropy -= probability * Math.log2(probability);
+  }
+  return entropy;
+}
+
+export const PRODUCTION_SECRET_MIN_ENTROPY_BITS_PER_CHAR = 3.5;
+export const PRODUCTION_SECRET_MIN_LENGTH = 43;
+
+export interface ProductionConfigCheck {
+  ok: boolean;
+  issues: string[];
+  /** 通过 validateEnv 校验后的生产配置（失败时为 null）。 */
+  env: Env | null;
+}
+
+/**
+ * 生产部署前 smoke 检查：在 validateEnv 之上显式核对生产必填项与低熵密钥，
+ * 供部署前脚本与测试共用。任何一项不满足都返回可读问题列表，不启动服务。
+ */
+export function checkProductionConfig(
+  raw: Record<string, unknown>,
+): ProductionConfigCheck {
+  const issues: string[] = [];
+  if (raw.NODE_ENV !== 'production') {
+    issues.push('NODE_ENV: 生产部署必须显式设置为 production');
+  }
+  let env: Env | null = null;
+  try {
+    env = validateEnv(raw);
+  } catch (error) {
+    if (error instanceof EnvValidationError) {
+      issues.push(...error.issues);
+    } else {
+      issues.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  if (env) {
+    if (env.SESSION_SECRET.length < PRODUCTION_SECRET_MIN_LENGTH) {
+      issues.push(
+        `SESSION_SECRET: 生产密钥长度至少 ${PRODUCTION_SECRET_MIN_LENGTH} 位（当前 ${env.SESSION_SECRET.length} 位）`,
+      );
+    }
+    const entropy = shannonEntropyBitsPerChar(env.SESSION_SECRET);
+    if (entropy < PRODUCTION_SECRET_MIN_ENTROPY_BITS_PER_CHAR) {
+      issues.push(
+        `SESSION_SECRET: 生产密钥字符熵过低（${entropy.toFixed(2)} bits/char，要求至少 ${PRODUCTION_SECRET_MIN_ENTROPY_BITS_PER_CHAR}；请使用 crypto.randomBytes 生成的高熵随机值）`,
+      );
+    }
+    if (!env.COOKIE_SECURE) {
+      issues.push('COOKIE_SECURE: 生产环境必须为 true');
+    }
+    if (env.SEED_DEMO_ACCOUNT === 'true') {
+      issues.push('SEED_DEMO_ACCOUNT: 生产环境必须为 false 或留空');
+    }
+    if (!env.DB_SSL && env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === true) {
+      issues.push(
+        'DB_SSL / DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 生产环境未启用 TLS 时禁止开启 allowPublicKeyRetrieval',
+      );
+    }
+  }
+  return { ok: issues.length === 0, issues, env: issues.length === 0 ? env : null };
+}

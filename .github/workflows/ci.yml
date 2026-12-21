@@ -99,3 +99,26 @@ jobs:
 
       - name: Run real MySQL integration tests
         run: npm run test:integration
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22.23.4
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 生产依赖审计作为发布门槛：只审计运行时依赖（devDependencies 的传递告警不阻塞发布）。
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=moderate

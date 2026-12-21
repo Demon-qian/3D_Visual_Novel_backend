@@ -1,4 +1,9 @@
-import { EnvValidationError, validateEnv } from './env';
+import {
+  EnvValidationError,
+  checkProductionConfig,
+  shannonEntropyBitsPerChar,
+  validateEnv,
+} from './env';
 
 const baseEnv: Record<string, string> = {
   NODE_ENV: 'development',
@@ -338,5 +343,197 @@ describe('validateEnv', () => {
     expect(env.CORS_ORIGIN).toBe(
       'http://localhost:5173,https://game.example.com',
     );
+  });
+});
+
+/**
+ * 生产配置 smoke 检查矩阵：覆盖部署前必须满足的全部项，确保
+ * npm run check:production 的成功/失败路径与 env 校验一致。
+ */
+const productionBaseEnv: Record<string, string> = {
+  ...baseEnv,
+  NODE_ENV: 'production',
+  CORS_ORIGIN: 'https://game.example.com/',
+  DB_PASSWORD: 'strong-production-password',
+  SESSION_SECRET: 'sQ7vP2mX9cR4tL8wN3yB6hK1zF5jD0aEfT2uW6pA9rN4cK8xL3',
+  COOKIE_SECURE: 'true',
+  COOKIE_SAMESITE: 'Lax',
+  TRUST_PROXY: 'false',
+  SEED_DEMO_ACCOUNT: 'false',
+  DB_SSL: 'true',
+  DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'true',
+};
+
+describe('checkProductionConfig', () => {
+  it('passes a complete production configuration and normalizes CORS_ORIGIN', () => {
+    const result = checkProductionConfig(productionBaseEnv);
+
+    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.env).toMatchObject({
+      NODE_ENV: 'production',
+      CORS_ORIGIN: 'https://game.example.com',
+      COOKIE_SECURE: true,
+      COOKIE_SAMESITE: 'Lax',
+      TRUST_PROXY: false,
+      SEED_DEMO_ACCOUNT: 'false',
+      DB_SSL: true,
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: true,
+    });
+  });
+
+  it('accepts TRUST_PROXY loopback/uniquelocal/positive hops and SEED_DEMO_ACCOUNT unset', () => {
+    for (const trustProxy of ['loopback', 'uniquelocal', '1', '2']) {
+      expect(
+        checkProductionConfig({ ...productionBaseEnv, TRUST_PROXY: trustProxy })
+          .ok,
+      ).toBe(true);
+    }
+    const withoutSeedAccount = { ...productionBaseEnv };
+    delete withoutSeedAccount.SEED_DEMO_ACCOUNT;
+    const result = checkProductionConfig(withoutSeedAccount);
+    expect(result.ok).toBe(true);
+    expect(result.env?.SEED_DEMO_ACCOUNT).toBeUndefined();
+  });
+
+  it('accepts production without TLS when allowPublicKeyRetrieval is unset or false', () => {
+    const withoutRetrieval: Record<string, string> = {
+      ...productionBaseEnv,
+      DB_SSL: 'false',
+    };
+    delete withoutRetrieval.DB_ALLOW_PUBLIC_KEY_RETRIEVAL;
+    expect(checkProductionConfig(withoutRetrieval).ok).toBe(true);
+    expect(
+      checkProductionConfig({
+        ...productionBaseEnv,
+        DB_SSL: 'false',
+        DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'false',
+      }).ok,
+    ).toBe(true);
+    const emptyRetrieval = checkProductionConfig({
+      ...productionBaseEnv,
+      DB_SSL: 'false',
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: '',
+    });
+    expect(emptyRetrieval.ok).toBe(false);
+    expect(emptyRetrieval.issues.join('\n')).toMatch(
+      /DB_ALLOW_PUBLIC_KEY_RETRIEVAL/,
+    );
+  });
+
+  it('rejects non-production NODE_ENV and missing values', () => {
+    for (const nodeEnv of ['development', 'test', undefined, '']) {
+      const result = checkProductionConfig({
+        ...productionBaseEnv,
+        NODE_ENV: nodeEnv,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.env).toBeNull();
+      expect(result.issues.join('\n')).toMatch(/NODE_ENV/);
+    }
+  });
+
+  it('rejects placeholder, short or low-entropy SESSION_SECRET', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['replace-with-at-least-32-characters-random-secret', /禁止使用占位值/],
+      ['x'.repeat(43), /字符熵过低/],
+      ['x'.repeat(32), /长度至少 43 位/],
+      ['abcd'.repeat(16), /字符熵过低/],
+    ];
+    for (const [secret, pattern] of cases) {
+      const result = checkProductionConfig({
+        ...productionBaseEnv,
+        SESSION_SECRET: secret,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.env).toBeNull();
+      expect(result.issues.join('\n')).toMatch(pattern);
+    }
+    expect(shannonEntropyBitsPerChar('')).toBe(0);
+    expect(
+      shannonEntropyBitsPerChar(productionBaseEnv.SESSION_SECRET ?? ''),
+    ).toBeGreaterThanOrEqual(3.5);
+  });
+
+  it('rejects COOKIE_SECURE=false, invalid COOKIE_SAMESITE and SameSite=None without Secure', () => {
+    const insecure = checkProductionConfig({
+      ...productionBaseEnv,
+      COOKIE_SECURE: 'false',
+    });
+    expect(insecure.ok).toBe(false);
+    expect(insecure.issues.join('\n')).toMatch(/COOKIE_SECURE: 生产环境必须为 true/);
+
+    const invalidSameSite = checkProductionConfig({
+      ...productionBaseEnv,
+      COOKIE_SAMESITE: 'lax',
+    });
+    expect(invalidSameSite.ok).toBe(false);
+    expect(invalidSameSite.issues.join('\n')).toMatch(/COOKIE_SAMESITE/);
+
+    const noneWithoutSecure = checkProductionConfig({
+      ...productionBaseEnv,
+      COOKIE_SAMESITE: 'None',
+      COOKIE_SECURE: 'false',
+    });
+    expect(noneWithoutSecure.ok).toBe(false);
+    expect(noneWithoutSecure.issues.join('\n')).toMatch(/SameSite=None/);
+  });
+
+  it('rejects raw TRUST_PROXY=true, wildcard or non-URL CORS_ORIGIN', () => {
+    const rawTrue = checkProductionConfig({
+      ...productionBaseEnv,
+      TRUST_PROXY: 'true',
+    });
+    expect(rawTrue.ok).toBe(false);
+    expect(rawTrue.issues.join('\n')).toMatch(/TRUST_PROXY/);
+
+    const wildcard = checkProductionConfig({
+      ...productionBaseEnv,
+      CORS_ORIGIN: 'https://*.example.com',
+    });
+    expect(wildcard.ok).toBe(false);
+    expect(wildcard.issues.join('\n')).toMatch(/CORS_ORIGIN/);
+  });
+
+  it('rejects SEED_DEMO_ACCOUNT=true, empty DB_PASSWORD and invalid DB TLS combination', () => {
+    const seedEnabled = checkProductionConfig({
+      ...productionBaseEnv,
+      SEED_DEMO_ACCOUNT: 'true',
+    });
+    expect(seedEnabled.ok).toBe(false);
+    expect(seedEnabled.issues.join('\n')).toMatch(/SEED_DEMO_ACCOUNT: 生产环境/);
+
+    const noPassword = checkProductionConfig({
+      ...productionBaseEnv,
+      DB_PASSWORD: '',
+    });
+    expect(noPassword.ok).toBe(false);
+    expect(noPassword.issues.join('\n')).toMatch(/DB_PASSWORD: 生产环境不能为空/);
+
+    const invalidTls = checkProductionConfig({
+      ...productionBaseEnv,
+      DB_SSL: 'false',
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 'true',
+    });
+    expect(invalidTls.ok).toBe(false);
+    expect(invalidTls.issues.join('\n')).toMatch(
+      /DB_ALLOW_PUBLIC_KEY_RETRIEVAL: 生产环境未启用 TLS/,
+    );
+  });
+
+  it('rejects DB_SYNCHRONIZE=true and invalid booleans in production', () => {
+    const synchronize = checkProductionConfig({
+      ...productionBaseEnv,
+      DB_SYNCHRONIZE: 'true',
+    });
+    expect(synchronize.ok).toBe(false);
+    expect(synchronize.issues.join('\n')).toMatch(/DB_SYNCHRONIZE/);
+
+    const badSsl = checkProductionConfig({
+      ...productionBaseEnv,
+      DB_SSL: 'yes',
+    });
+    expect(badSsl.ok).toBe(false);
+    expect(badSsl.issues.join('\n')).toMatch(/DB_SSL/);
   });
 });
