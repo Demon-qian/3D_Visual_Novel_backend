@@ -128,7 +128,7 @@ npm run test:integration
 
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
-- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion`、历史行占用唯一键时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局、跨地点收集碎片达成真结局、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、checkpoint 不兼容/不一致拒绝、事务回滚）。
+- 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion`、历史行占用唯一键时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局（普通结局与最终选项前置条件拒绝、跨地点收集碎片达成真结局）、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、跨用户归属 403、过期版本 409、非法选项/错误节点/对话中触发其他区域或切地点 422、已完成触发区只读返回固定完成节点、checkpoint 不兼容/不一致拒绝、旧 `schemaVersion=0` 快照读写拒绝且不改状态、事务回滚）。
 - CI：`.github/workflows/ci.yml` 的 `verify` / `integration` job 均先 `cp .env.example .env` 并用 `node -e crypto.randomBytes` 生成随机 `SESSION_SECRET` 覆盖 `.env` 中的占位值（占位密钥在任何环境都会被环境校验拒绝），再执行 `npm run verify` 与 `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。
 
 ## 已完成状态与后续阶段
@@ -136,7 +136,8 @@ npm run test:integration
 - 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫与历史唯一键守卫，写入改为按主键 `save()`。
 - 内容状态：`content/story` 已扩展至 v2.2.0（3 地点、5 触发区、5 碎片、30 节点、29 选项、双结局），三个地点布局均带程序化几何（图书馆 `layout_library_v3`，旧教学楼/天台 v2）；`validate:story` 额外校验出生点无遮挡与触发区可达；v1 存档可在 v2 内容下无损继续（旧布局行保留、`compatibleFromVersion=1`）。
 - 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；大厅已展示碎片图鉴与各地点探索进度（`GET /api/playthroughs/current/progress`）。
-- 后续阶段：阶段四认证安全加固与旧存档兼容迁移。
-- 已知剩余项：桌面真实 Pointer Lock/鼠标转向手感以人工确认为准（内置浏览器用 CDP 模拟锁定完成验收）；`CORS_ORIGIN` 未包含的源（如 `http://127.0.0.1:5173`）访问写接口会被 `ORIGIN_FORBIDDEN` 拒绝，本地联调请使用 `http://localhost:5173` 或显式加入白名单（白名单条目会按 `URL.origin` 归一化，尾斜杠/大小写/默认端口不影响匹配）。
+- 阶段四收尾（2026-12-21）：旧存档迁移方案确认为“当前无旧 schema 需要迁移，三个迁移注册表默认空表，未注册即 409 严格拒绝、不静默迁移/重置”，不新增演示迁移或破坏性升级；单测断言三处默认空表，集成测试补旧 `schemaVersion=0` 快照读写拒绝且状态不变。将来需要破坏性 schema 升级时，在对应 `SchemaMigrationRegistry.register()` 注册显式迁移并同步版本/兼容声明与测试。
+- 阶段五联调狗粮（2026-12-21，已完成）：真实 MySQL 集成测试补普通结局与前置条件拒绝、跨用户归属、版本冲突、非法选项/节点/状态、已完成触发区只读、旧 schema 拒绝等覆盖（3 suites / 40 tests）；真实浏览器走查（内置浏览器 + CDP 模拟 Pointer Lock）跑通登录恢复—新游戏—三地点走位绕行与触发—侧分支回主链—普通结局—刷新恢复—跨三地点 5 碎片真结局（version 32）—大厅图鉴与事实源一致—图鉴 409 失败态与重试，控制台无 error/warn；后端 `npm run verify` 22 suites / 243 tests、`openapi:check` 一致。
+- 已知剩余项：桌面真实 Pointer Lock/鼠标转向手感以人工确认为准（内置浏览器用 CDP 模拟锁定完成验收）；`CORS_ORIGIN` 未包含的源（如 `http://127.0.0.1:5173`）访问写接口会被 `ORIGIN_FORBIDDEN` 拒绝，本地联调请使用 `http://localhost:5173` 或显式加入白名单（白名单条目会按 `URL.origin` 归一化，尾斜杠/大小写/默认端口不影响匹配）；3D 美术级建模与图鉴展示优化未开始。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md`。

@@ -1,9 +1,11 @@
 import type { Server } from 'node:http';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import type { DataSource } from 'typeorm';
 import { AppModule } from '../app.module';
+import { UserEntity } from '../auth/entities/user.entity';
 import { configureApp } from '../configure-app';
 import { loadEnv } from '../config/load-env';
 import type { Env } from '../config/env';
@@ -92,11 +94,14 @@ describe('vertical slice (real MySQL)', () => {
     await resetAndSeed();
   });
 
-  async function login(): Promise<AuthContext> {
+  async function login(
+    username: string = 'demo_player',
+    password: string = demoPassword,
+  ): Promise<AuthContext> {
     const response = await request(server)
       .post('/api/auth/login')
       .set('Origin', 'http://localhost:5173')
-      .send({ username: 'demo_player', password: demoPassword });
+      .send({ username, password });
     expect(response.status).toBe(200);
     const setCookies = getSetCookies(response.headers['set-cookie']);
     const csrfCookieName = (response.body as { csrfCookieName: string })
@@ -904,6 +909,20 @@ describe('vertical slice (real MySQL)', () => {
         },
       },
       {
+        name: 'legacy schemaVersion 0 without a registered migration',
+        state: 'roaming',
+        status: 409,
+        code: 'SAVE_SCHEMA_UNSUPPORTED',
+        mutate: async (playthroughId) => {
+          const repository = dataSource.getRepository(SaveSnapshotEntity);
+          const snapshot = await repository.findOneByOrFail({
+            playthroughId,
+            version: 1,
+          });
+          await repository.update({ id: snapshot.id }, { schemaVersion: 0 });
+        },
+      },
+      {
         name: 'incompatible layoutVersion',
         state: 'roaming',
         status: 409,
@@ -1038,6 +1057,405 @@ describe('vertical slice (real MySQL)', () => {
         ],
       },
     });
+  });
+
+  it('reaches the normal ending and rejects unmet final prerequisites without side effects', async () => {
+    const { auth, playthroughId } = await reachEntryNode();
+    await advanceToFinalNode(auth);
+
+    const before = await request(server)
+      .get('/api/playthroughs/current')
+      .set('Cookie', auth.cookieHeader);
+    expect(before.status).toBe(200);
+    expect(before.body).toMatchObject({
+      hasActivePlaythrough: true,
+      playthrough: {
+        version: 4,
+        currentNodeId: 'node_library_final',
+        visibleNode: { id: 'node_library_final' },
+        visibleChoices: [{ id: 'choice_library_final_normal' }],
+      },
+    });
+
+    const rejected = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_true',
+      expectedVersion: 4,
+      idempotencyKey: 'normal_prereq_rejected_0001',
+    });
+    expect(rejected.status).toBe(422);
+    expect(rejected.body).toMatchObject({ code: 'PREREQUISITE_NOT_MET' });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: playthroughId }),
+    ).toMatchObject({
+      version: 4,
+      status: 'active',
+      currentNodeId: 'node_library_final',
+    });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughChoiceLogEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(2);
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(4);
+
+    const normal = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_final',
+      choiceId: 'choice_library_final_normal',
+      expectedVersion: 4,
+      idempotencyKey: 'normal_ending_0001',
+    });
+    expect(normal.status).toBe(200);
+    expect(normal.body).toMatchObject({
+      version: 5,
+      status: 'ended',
+      endingNodeId: 'ending_library_normal',
+      endingType: 'normal',
+      visibleNode: { id: 'ending_library_normal', nodeType: 'ending' },
+      visibleChoices: [],
+    });
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .findOneByOrFail({ playthroughId, version: 5 }),
+    ).toMatchObject({
+      schemaVersion: 1,
+      contentVersion: '2.2.0',
+      status: 'ended',
+      locationId: 'loc_library',
+      layoutVersion: 3,
+      endingNodeId: 'ending_library_normal',
+    });
+
+    const progress = await request(server)
+      .get('/api/playthroughs/current/progress')
+      .set('Cookie', auth.cookieHeader);
+    expect(progress.status).toBe(200);
+    expect(progress.body).toMatchObject({
+      hasActivePlaythrough: false,
+      status: 'ended',
+      collectedFragmentCount: 1,
+      totalFragmentCount: 5,
+    });
+  });
+
+  it('rejects another user playthrough with 403 PLAYTHROUGH_FORBIDDEN and leaves state unchanged', async () => {
+    const { playthroughId } = await reachEntryNode();
+    const userRepository = dataSource.getRepository(UserEntity);
+    await userRepository.save(
+      userRepository.create({
+        username: 'other_player',
+        passwordHash: bcrypt.hashSync('OtherPass@2026', 10),
+        displayName: '其他玩家',
+      }),
+    );
+    const otherAuth = await login('other_player', 'OtherPass@2026');
+
+    const forbiddenTrigger = await request(server)
+      .post('/api/triggers/zone_library_notice/interact')
+      .set('Cookie', otherAuth.cookieHeader)
+      .set('X-CSRF-Token', otherAuth.csrfToken)
+      .send({ playthroughId, expectedVersion: 2 });
+    expect(forbiddenTrigger.status).toBe(403);
+    expect(forbiddenTrigger.body).toMatchObject({
+      code: 'PLAYTHROUGH_FORBIDDEN',
+    });
+
+    const forbiddenChoice = await request(server)
+      .post('/api/playthroughs/current/choices')
+      .set('Cookie', otherAuth.cookieHeader)
+      .set('X-CSRF-Token', otherAuth.csrfToken)
+      .send({
+        playthroughId,
+        nodeId: 'node_library_01',
+        choiceId: 'choice_library_01_take',
+        expectedVersion: 2,
+        idempotencyKey: 'other_user_key_0001',
+      });
+    expect(forbiddenChoice.status).toBe(403);
+    expect(forbiddenChoice.body).toMatchObject({
+      code: 'PLAYTHROUGH_FORBIDDEN',
+    });
+
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: playthroughId }),
+    ).toMatchObject({
+      version: 2,
+      currentNodeId: 'node_library_01',
+    });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughChoiceLogEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(0);
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(2);
+  });
+
+  it('rejects stale versions, illegal choices and invalid states without writing anything', async () => {
+    const { auth, playthroughId } = await reachEntryNode();
+
+    const staleVersion = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_01',
+      choiceId: 'choice_library_01_take',
+      expectedVersion: 1,
+      idempotencyKey: 'stale_version_0001',
+    });
+    expect(staleVersion.status).toBe(409);
+    expect(staleVersion.body).toMatchObject({ code: 'VERSION_CONFLICT' });
+
+    const wrongNode = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_02',
+      choiceId: 'choice_library_02_continue',
+      expectedVersion: 2,
+      idempotencyKey: 'wrong_node_0001',
+    });
+    expect(wrongNode.status).toBe(422);
+    expect(wrongNode.body).toMatchObject({ code: 'INVALID_STATE' });
+
+    const illegalChoice = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_01',
+      choiceId: 'choice_building_bb_01_read',
+      expectedVersion: 2,
+      idempotencyKey: 'illegal_choice_0001',
+    });
+    expect(illegalChoice.status).toBe(422);
+    expect(illegalChoice.body).toMatchObject({ code: 'ILLEGAL_CHOICE' });
+
+    const unknownChoice = await authenticatedPost(
+      '/api/playthroughs/current/choices',
+      auth,
+    ).send({
+      nodeId: 'node_library_01',
+      choiceId: 'choice_does_not_exist',
+      expectedVersion: 2,
+      idempotencyKey: 'unknown_choice_0001',
+    });
+    expect(unknownChoice.status).toBe(404);
+    expect(unknownChoice.body).toMatchObject({ code: 'CHOICE_NOT_FOUND' });
+
+    const sameZoneTrigger = await authenticatedPost(
+      '/api/triggers/zone_library_notice/interact',
+      auth,
+    ).send({ expectedVersion: 2 });
+    expect(sameZoneTrigger.status).toBe(200);
+    expect(sameZoneTrigger.body).toMatchObject({
+      version: 2,
+      currentNodeId: 'node_library_01',
+      visibleNode: { id: 'node_library_01' },
+    });
+
+    const unknownTrigger = await authenticatedPost(
+      '/api/triggers/zone_does_not_exist/interact',
+      auth,
+    ).send({ expectedVersion: 2 });
+    expect(unknownTrigger.status).toBe(404);
+    expect(unknownTrigger.body).toMatchObject({ code: 'TRIGGER_NOT_FOUND' });
+
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: playthroughId }),
+    ).toMatchObject({
+      version: 2,
+      currentNodeId: 'node_library_01',
+      status: 'active',
+    });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughChoiceLogEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(0);
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(2);
+    expect(
+      await dataSource
+        .getRepository(PlaythroughFragmentEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(0);
+  });
+
+  it('rejects triggering another zone while a dialogue is already active', async () => {
+    const { auth, playthroughId } = await createRoaming();
+    const entered = await authenticatedPost(
+      '/api/playthroughs/enter-location',
+      auth,
+    ).send({ locationId: 'loc_old_building', expectedVersion: 1 });
+    expect(entered.status).toBe(200);
+
+    const unknownLocation = await authenticatedPost(
+      '/api/playthroughs/enter-location',
+      auth,
+    ).send({ locationId: 'loc_does_not_exist', expectedVersion: 2 });
+    expect(unknownLocation.status).toBe(404);
+    expect(unknownLocation.body).toMatchObject({ code: 'LOCATION_NOT_FOUND' });
+
+    const unknownTrigger = await authenticatedPost(
+      '/api/triggers/zone_does_not_exist/interact',
+      auth,
+    ).send({ expectedVersion: 2 });
+    expect(unknownTrigger.status).toBe(404);
+    expect(unknownTrigger.body).toMatchObject({ code: 'TRIGGER_NOT_FOUND' });
+
+    const triggered = await authenticatedPost(
+      '/api/triggers/zone_building_blackboard/interact',
+      auth,
+    ).send({ expectedVersion: 2 });
+    expect(triggered.status).toBe(200);
+    expect(triggered.body).toMatchObject({
+      version: 3,
+      currentNodeId: 'node_building_bb_01',
+    });
+
+    const secondZone = await authenticatedPost(
+      '/api/triggers/zone_building_lockers/interact',
+      auth,
+    ).send({ expectedVersion: 3 });
+    expect(secondZone.status).toBe(422);
+    expect(secondZone.body).toMatchObject({ code: 'INVALID_STATE' });
+
+    const leaveInDialogue = await authenticatedPost(
+      '/api/playthroughs/enter-location',
+      auth,
+    ).send({ locationId: 'loc_rooftop', expectedVersion: 3 });
+    expect(leaveInDialogue.status).toBe(422);
+    expect(leaveInDialogue.body).toMatchObject({ code: 'INVALID_STATE' });
+
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: playthroughId }),
+    ).toMatchObject({
+      version: 3,
+      currentNodeId: 'node_building_bb_01',
+      currentLocationId: 'loc_old_building',
+    });
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(3);
+  });
+
+  it('returns the fixed completed node read-only when re-entering a consumed trigger zone', async () => {
+    const { auth, playthroughId } = await createRoaming();
+    const version = await playTriggerChain(auth, {
+      locationId: 'loc_old_building',
+      zoneId: 'zone_building_blackboard',
+      entryNodeId: 'node_building_bb_01',
+      choices: [
+        'choice_building_bb_01_read',
+        'choice_building_bb_02_next',
+        'choice_building_bb_03_next',
+        'choice_building_bb_04_done',
+      ],
+      startVersion: 1,
+      keyPrefix: 'completed_zone_bb',
+    });
+    const snapshotsBefore = await dataSource
+      .getRepository(SaveSnapshotEntity)
+      .count({ where: { playthroughId } });
+    const logsBefore = await dataSource
+      .getRepository(PlaythroughChoiceLogEntity)
+      .count({ where: { playthroughId } });
+
+    const again = await authenticatedPost(
+      '/api/triggers/zone_building_blackboard/interact',
+      auth,
+    ).send({ expectedVersion: version });
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({
+      version,
+      status: 'active',
+      currentNodeId: null,
+      endingNodeId: null,
+      visibleNode: {
+        id: 'node_building_bb_done',
+        nodeType: 'completed',
+      },
+      visibleChoices: [],
+      newFragmentIds: [],
+    });
+    expect(
+      await dataSource
+        .getRepository(SaveSnapshotEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(snapshotsBefore);
+    expect(
+      await dataSource
+        .getRepository(PlaythroughChoiceLogEntity)
+        .count({ where: { playthroughId } }),
+    ).toBe(logsBefore);
+  });
+
+  it('rejects a legacy schemaVersion 0 snapshot on reads and writes without changing it', async () => {
+    const { auth, playthroughId } = await createRoaming();
+    const snapshotRepository = dataSource.getRepository(SaveSnapshotEntity);
+    const snapshot = await snapshotRepository.findOneByOrFail({
+      playthroughId,
+      version: 1,
+    });
+    await snapshotRepository.update(
+      { id: snapshot.id },
+      { schemaVersion: 0 },
+    );
+
+    const current = await request(server)
+      .get('/api/playthroughs/current')
+      .set('Cookie', auth.cookieHeader);
+    expect(current.status).toBe(409);
+    expect(current.body).toMatchObject({ code: 'SAVE_SCHEMA_UNSUPPORTED' });
+
+    const progress = await request(server)
+      .get('/api/playthroughs/current/progress')
+      .set('Cookie', auth.cookieHeader);
+    expect(progress.status).toBe(409);
+    expect(progress.body).toMatchObject({ code: 'SAVE_SCHEMA_UNSUPPORTED' });
+
+    const write = await authenticatedPost(
+      '/api/playthroughs/enter-location',
+      auth,
+    ).send({ locationId: 'loc_library', expectedVersion: 1 });
+    expect(write.status).toBe(409);
+    expect(write.body).toMatchObject({ code: 'SAVE_SCHEMA_UNSUPPORTED' });
+
+    expect(
+      await snapshotRepository.findOneByOrFail({ id: snapshot.id }),
+    ).toMatchObject({ schemaVersion: 0, version: 1 });
+    expect(
+      await dataSource
+        .getRepository(PlaythroughEntity)
+        .findOneByOrFail({ id: playthroughId }),
+    ).toMatchObject({ version: 1, status: 'active', currentNodeId: null });
   });
 
   it('upgrades a v1 save to v2 content and keeps layout compatibility explicit', async () => {

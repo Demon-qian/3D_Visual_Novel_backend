@@ -14,7 +14,11 @@ import { type SubmitChoiceDto } from './dto/submit-choice.dto';
 import { type PlaythroughChoiceLogEntity } from './entities/playthrough-choice-log.entity';
 import { type PlaythroughEntity } from './entities/playthrough.entity';
 import type { PlaythroughRepository } from './playthrough.repository';
-import { PlaythroughService, RESPONSE_SCHEMA_VERSION } from './playthrough.service';
+import {
+  PlaythroughService,
+  RESPONSE_SCHEMA_MIGRATIONS,
+  RESPONSE_SCHEMA_VERSION,
+} from './playthrough.service';
 
 const manifest = {
   schemaVersion: 1,
@@ -473,6 +477,11 @@ describe('PlaythroughService', () => {
       expect(result).toBe(storedResult);
       expect(transactionRunner.run).toHaveBeenCalledTimes(1);
       expect(repository.findByIdForUpdate).toHaveBeenCalled();
+    });
+
+    it('ships an empty default response migration registry (strict rejection closure)', () => {
+      expect(RESPONSE_SCHEMA_VERSION).toBe(1);
+      expect(RESPONSE_SCHEMA_MIGRATIONS.supportedVersions()).toEqual([]);
     });
 
     it('rejects a legacy responseSchemaVersion when no response migration is registered', async () => {

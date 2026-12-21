@@ -53,6 +53,11 @@ function serviceWith(
 }
 
 describe('SaveService.assertSnapshotCompatible', () => {
+  it('ships an empty default snapshot migration registry (strict rejection closure)', () => {
+    expect(SNAPSHOT_SCHEMA_MIGRATIONS.currentVersion).toBe(1);
+    expect(SNAPSHOT_SCHEMA_MIGRATIONS.supportedVersions()).toEqual([]);
+  });
+
   it('accepts a snapshot whose schema and content versions are current', () => {
     const snapshot = makeSnapshot();
 

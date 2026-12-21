@@ -2,7 +2,11 @@ import { HttpStatus } from '@nestjs/common';
 import type { LocationEntity } from './entities/location.entity';
 import type { SceneLayoutEntity } from './entities/scene-layout.entity';
 import { SchemaMigrationRegistry } from '../common/schema-migration';
-import type { LayoutContent } from '../story/content/story-schema';
+import {
+  CURRENT_LAYOUT_SCHEMA_VERSION,
+  LAYOUT_SCHEMA_MIGRATIONS,
+  type LayoutContent,
+} from '../story/content/story-schema';
 import { LocationService } from './location.service';
 import type { LocationRepository } from './location.repository';
 
@@ -104,6 +108,11 @@ describe('LocationService.assertSnapshotLayoutCompatible schema migrations', () 
     layoutVersion: 1,
     schemaVersion: 0,
   };
+
+  it('ships an empty default layout migration registry (strict rejection closure)', () => {
+    expect(CURRENT_LAYOUT_SCHEMA_VERSION).toBe(1);
+    expect(LAYOUT_SCHEMA_MIGRATIONS.supportedVersions()).toEqual([]);
+  });
 
   it('rejects a snapshot layout with another schemaVersion when no migration is registered', async () => {
     const findCurrentLayout = jest.fn().mockResolvedValue(currentLayout());
