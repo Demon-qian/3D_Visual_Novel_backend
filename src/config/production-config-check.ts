@@ -1,24 +1,38 @@
 import { config as loadDotenv } from 'dotenv';
 import { checkProductionConfig } from './env';
 
-function resolveEnvPath(argv: readonly string[]): string {
+interface EnvSource {
+  path: string;
+  explicit: boolean;
+}
+
+function resolveEnvSource(argv: readonly string[]): EnvSource {
   const flagIndex = argv.indexOf('--env-file');
   if (flagIndex >= 0 && argv[flagIndex + 1]) {
-    return argv[flagIndex + 1] as string;
+    return { path: argv[flagIndex + 1] as string, explicit: true };
   }
-  return process.env.PRODUCTION_ENV_FILE ?? '.env';
+  if (process.env.PRODUCTION_ENV_FILE) {
+    return { path: process.env.PRODUCTION_ENV_FILE, explicit: true };
+  }
+  return { path: '.env', explicit: false };
 }
 
 /**
  * 部署前生产配置 smoke check：
  * 读取 .env（或 --env-file / PRODUCTION_ENV_FILE 指定的环境文件）并与当前进程环境变量合并，
  * 校验生产必填项。不连接数据库、不启动服务；失败时以非零退出并列出问题。
+ * 显式指定环境文件时文件值优先于进程环境变量，避免 CI/部署 shell 中残留的
+ * NODE_ENV/TRUST_PROXY 等值掩盖待检查的生产配置。
  */
 function main(): void {
-  const envPath = resolveEnvPath(process.argv.slice(2));
-  const loaded = loadDotenv({ path: envPath, quiet: true, override: false });
+  const source = resolveEnvSource(process.argv.slice(2));
+  const loaded = loadDotenv({
+    path: source.path,
+    quiet: true,
+    override: source.explicit,
+  });
   if (loaded.error) {
-    console.error(`[check:production] 无法读取环境文件：${envPath}`);
+    console.error(`[check:production] 无法读取环境文件：${source.path}`);
     process.exitCode = 1;
     return;
   }

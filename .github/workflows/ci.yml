@@ -122,3 +122,67 @@ jobs:
       # 生产依赖审计作为发布门槛：只审计运行时依赖（devDependencies 的传递告警不阻塞发布）。
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=moderate
+
+  production-config:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22.23.4
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Use npm 10.9.9
+        run: npm install -g npm@10.9.9
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Write temporary production env
+        run: |
+          SECRET=$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")
+          cat > production.env <<EOF
+          NODE_ENV=production
+          PORT=3000
+          CORS_ORIGIN=https://game.example.com
+          DB_HOST=db.internal
+          DB_PORT=3306
+          DB_USERNAME=vn_app
+          DB_PASSWORD=ci-production-password
+          DB_DATABASE=vn_game
+          DB_TEST_DATABASE=vn_game_test
+          DB_SYNCHRONIZE=false
+          DB_SSL=true
+          SESSION_SECRET=${SECRET}
+          COOKIE_SECURE=true
+          COOKIE_SAMESITE=Lax
+          TRUST_PROXY=1
+          SEED_DEMO_ACCOUNT=false
+          EOF
+          rm -f .env
+
+      - name: Check valid production configuration passes
+        run: npm run check:production -- --env-file production.env
+
+      # 反向校验：把 TRUST_PROXY 改回裸 true 必须让检查失败，防止配置回退被放过。
+      - name: Check raw TRUST_PROXY=true is rejected
+        run: |
+          sed -i 's|^TRUST_PROXY=.*|TRUST_PROXY=true|' production.env
+          if npm run check:production -- --env-file production.env; then
+            echo 'TRUST_PROXY=true 应被 check:production 拒绝' >&2
+            exit 1
+          fi
+          sed -i 's|^TRUST_PROXY=.*|TRUST_PROXY=1|' production.env
+
+      # 反向校验：NODE_ENV 不是 production 必须让检查失败。
+      - name: Check non-production NODE_ENV is rejected
+        run: |
+          sed -i 's|^NODE_ENV=.*|NODE_ENV=development|' production.env
+          if npm run check:production -- --env-file production.env; then
+            echo 'NODE_ENV=development 应被 check:production 拒绝' >&2
+            exit 1
+          fi

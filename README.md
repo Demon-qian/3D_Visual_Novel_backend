@@ -53,7 +53,45 @@ curl -i -X POST http://localhost:3000/api/auth/login \
   -d '{"username":"demo_player","password":"VnDemo@2026"}'
 ```
 
-写请求（`/api/playthroughs/*`、`/api/triggers/*`、`POST /api/auth/logout`）除需带 `X-CSRF-Token`（值等于登录下发的 CSRF Cookie 与会话内嵌 token）外，若带 `Origin`/`Referer` 也必须命中白名单；非浏览器客户端的只读接口不受此限制。`npm audit` 结果在 CI `audit` job 中作为可见门槛。
+写请求（`/api/playthroughs/*`、`/api/triggers/*`、`POST /api/auth/logout`）除需带 `X-CSRF-Token`（值等于登录下发的 CSRF Cookie 与会话内嵌 token）外，若带 `Origin`/`Referer` 也必须命中白名单；非浏览器客户端的只读接口不受此限制。`npm audit` 结果在 CI `audit` job 中作为可见门槛；`production-config` job 用随机密钥写临时 production env 校验 `check:production`，并反向校验 `TRUST_PROXY=true` 与 `NODE_ENV=development` 必须失败。
+
+**跨站部署（前端与后端不同源）**：此时 Cookie 为跨站 Cookie，且浏览器的 `Origin` 是前端真实来源，不能沿用本地 `http://localhost:5173` 的配置。必须同时满足：
+
+- `COOKIE_SAMESITE=None` 且 `COOKIE_SECURE=true`（`None` 缺少 `Secure` 会在加载时被拒绝；还需全程 HTTPS）
+- `CORS_ORIGIN` 填前端真实暴露的 Origin（如 `https://novel.example.com`，不带路径；多个源用逗号分隔；禁止通配符），登录/写请求的 `Origin`/`Referer` 必须命中该白名单
+- 后端位于反向代理/负载均衡后时 `TRUST_PROXY` 按实际代理跳数配置（如 `TRUST_PROXY=1`，绝不使用裸 `true`），`false` 会使所有经代理请求共享代理 IP、登录限流退化为全局共享
+- `NODE_ENV=production`、`SEED_DEMO_ACCOUNT=false`、`DB_SYNCHRONIZE=false`、高熵 `SESSION_SECRET` 等其余生产项同下表
+
+跨站生产 env 完整示例：
+
+```ini
+NODE_ENV=production
+PORT=3000
+CORS_ORIGIN=https://novel.example.com
+COOKIE_SECURE=true
+COOKIE_SAMESITE=None
+TRUST_PROXY=1
+SEED_DEMO_ACCOUNT=false
+DB_HOST=db.internal
+DB_PORT=3306
+DB_USERNAME=vn_app
+DB_PASSWORD=<强随机密码>
+DB_DATABASE=vn_game
+DB_TEST_DATABASE=vn_game_test
+DB_SYNCHRONIZE=false
+DB_SSL=true
+SESSION_SECRET=<node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" 生成>
+```
+
+```bash
+npm run check:production -- --env-file /path/to/production.cross-site.env
+# 使用 curl 调试跨站部署时 Origin 必须是前端真实来源
+curl -i -X POST https://api.novel.example.com/api/auth/login \
+  -H 'Origin: https://novel.example.com' -H 'Content-Type: application/json' \
+  -d '{"username":"<user>","password":"<password>"}'
+```
+
+注：前端 `VITE_API_BASE_URL` 需指向后端同源或跨站地址并按生产构建；本仓库默认开发模式通过 Vite 代理走同源 `http://localhost:5173`，跨站部署不在本地联调路径内，上线前请按上面组合核对。
 
 ## 常用命令
 
@@ -169,7 +207,7 @@ npm run test:integration
 - 使用 `vn_game_test`，运行前需启动本机 MySQL；测试会自动执行 migration、清空并回滚业务表数据。
 - 测试库护栏（连接前校验，防止误删开发库）：`NODE_ENV=production` 直接拒绝；`DB_TEST_DATABASE` 不得等于 `DB_DATABASE`；库名必须以 `_test` 结尾，否则必须显式设置 `ALLOW_TEST_DB_TRUNCATE=true`；`resetBusinessTables` 会再次校验数据源库名与 `DB_TEST_DATABASE` 一致后才 TRUNCATE。
 - 覆盖 9.2 数据库级约束拒绝（重复幂等键、重复节点消耗、重复碎片、双 active、重复快照版本、复合外键、CHECK 等）、seed 幂等/历史行保留/事务回滚/校验失败不写库/兼容守卫（含布局内容变化未提升 `layoutVersion`、历史行占用唯一键时拒绝）/production 跳过或拒绝演示账号，以及垂直切片真实链路（登录—进入地点—触发—提交选项—自动存档—幂等重放—刷新恢复、双结局（普通结局与最终选项前置条件拒绝、跨地点收集碎片达成真结局）、结局后同键重试、跨 playthrough 复用键、并发仅推进一次、读写交错一致性、跨用户归属 403、过期版本 409、非法选项/错误节点/对话中触发其他区域或切地点 422、已完成触发区只读返回固定完成节点、checkpoint 不兼容/不一致拒绝、旧 `schemaVersion=0` 快照读写拒绝且不改状态、事务回滚）。
-- CI：`.github/workflows/ci.yml` 的 `verify` / `integration` job 均先 `cp .env.example .env` 并用 `node -e crypto.randomBytes` 生成随机 `SESSION_SECRET` 覆盖 `.env` 中的占位值（占位密钥在任何环境都会被环境校验拒绝），再执行 `npm run verify` 与 `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。另有独立 `audit` job 执行 `npm audit --omit=dev --audit-level=moderate`（生产依赖 0 漏洞；devDependencies 传递的 moderate 告警需 @nestjs/cli 12 breaking 升级，记录为后续项）。
+- CI：`.github/workflows/ci.yml` 的 `verify` / `integration` job 均先 `cp .env.example .env` 并用 `node -e crypto.randomBytes` 生成随机 `SESSION_SECRET` 覆盖 `.env` 中的占位值（占位密钥在任何环境都会被环境校验拒绝），再执行 `npm run verify` 与 `npm run migration:run:test` → `npm run schema:check -- --test` → `npm run test:integration`；`verify` job 仍不依赖 MySQL，`npm run verify` 不包含 `test:integration`/`schema:check`（`schema:check` 保留在本地 `verify:local` 并加入 CI integration job）。另有独立 `audit` job 执行 `npm audit --omit=dev --audit-level=moderate`（生产依赖 0 漏洞；devDependencies 传递的 moderate 告警需 @nestjs/cli 12 breaking 升级，记录为后续项）；另有独立 `production-config` job 以随机密钥生成临时 production env 运行 `npm run check:production`，并反向校验 `TRUST_PROXY=true` 与 `NODE_ENV=development` 必须被拒绝（显式 `--env-file` 时文件值优先于进程环境变量，避免 shell 残留值掩盖配置错误）。
 
 ## 已完成状态与后续阶段
 
@@ -181,5 +219,6 @@ npm run test:integration
 - 最终收尾（2026-12-21）：新增 `npm run check:production` 生产配置 smoke 检查（`src/config/env.ts` 的 `checkProductionConfig` + `src/config/production-config-check.ts` CLI，覆盖 NODE_ENV/SESSION_SECRET 高熵/Secure/SameSite/CORS 归一化/TRUST_PROXY/SEED_DEMO_ACCOUNT/DB_SSL 组合）；README 增加“生产部署必填 env”表格与 login Origin/curl 说明；`docs/数据库设计.md` 3.10 写明 `save_snapshot` 首期不裁剪与后续裁剪约束；CI 增加 `audit` job；新增 `plans/发布验收清单.md` 统一发布口径。
 - 已知剩余项：`CORS_ORIGIN` 未包含的源（如 `http://127.0.0.1:5173`）访问写接口会被 `ORIGIN_FORBIDDEN` 拒绝，本地联调请使用 `http://localhost:5173` 或显式加入白名单（白名单条目会按 `URL.origin` 归一化，尾斜杠/大小写/默认端口不影响匹配）；3D 美术级建模与图鉴展示优化未开始；`save_snapshot` 裁剪、架构级 ESLint 边界与信任体系升级属于后续扩展（见 `plans/发布验收清单.md` 第 5 节）。
 - 真实桌面浏览器人工确认：2026-12-21 使用者已在桌面 Chrome/Edge 完成一次完整闭环并确认“目前没问题”（Pointer Lock/WASD/鼠标转向、ESC 清键、三地点走位碰撞、E 触发暂停、真结局、刷新恢复、大厅图鉴与事实源一致、图鉴失败态重试、StrictMode 无 WebGL 累积）；记录见 `frontend/plans/阶段三-剧情闭环.md` 第 11 节。
+- 发布收尾（2026-12-21）：CI 新增 `production-config` job（合格 production env 通过 + `TRUST_PROXY=true`/`NODE_ENV=development` 反向校验必须失败；显式 `--env-file` 时文件值优先于进程环境变量）；README 补充跨站部署（`COOKIE_SAMESITE=None` + `COOKIE_SECURE=true` + 前端真实 Origin + `TRUST_PROXY` 跳数）完整 env 示例；发布验收清单 HEAD 口径更新为后端基线 `4ac7bf3` / 前端基线 `7fd3e4f`；发布 tag：后端仓库 `backend/v1.0.0`（基线 `4ac7bf3` + 本次收尾提交）、前端仓库 `frontend/v1.0.0`（基线 `7fd3e4f` + 本次收尾提交）。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md` 与 `plans/发布验收清单.md`。
