@@ -222,3 +222,5 @@ npm run test:integration
 - 发布收尾（2026-12-21）：CI 新增 `production-config` job（合格 production env 通过 + `TRUST_PROXY=true`/`NODE_ENV=development` 反向校验必须失败；显式 `--env-file` 时文件值优先于进程环境变量）；README 补充跨站部署（`COOKIE_SAMESITE=None` + `COOKIE_SECURE=true` + 前端真实 Origin + `TRUST_PROXY` 跳数）完整 env 示例；发布验收清单 HEAD 口径更新为后端基线 `4ac7bf3` / 前端基线 `7fd3e4f`；发布 tag：后端仓库 `backend/v1.0.0`（基线 `4ac7bf3` + 本次收尾提交）、前端仓库 `frontend/v1.0.0`（基线 `7fd3e4f` + 本次收尾提交）。
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md` 与 `plans/发布验收清单.md`。
+
+阶段六（3D 校园门户与内容扩展）已定决策见 `docs/阶段六-校园与美术升级已定决策.md`，待实施方案见 `plans/阶段六-校园门户与内容扩展方案.md`（均尚未实施）。
