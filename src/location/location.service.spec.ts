@@ -145,6 +145,7 @@ describe('LocationService.assertSnapshotLayoutCompatible schema migrations', () 
           completedNodeId: 'node_library_done',
         },
       ],
+      portals: [],
     };
     const migrations = new SchemaMigrationRegistry<unknown, LayoutContent>(1)
       .register(0, () => migrated);
@@ -265,6 +266,59 @@ describe('LocationService.getLocationWithCurrentLayout', () => {
     ).rejects.toMatchObject({
       status: HttpStatus.INTERNAL_SERVER_ERROR,
       code: 'DATA_INTEGRITY_ERROR',
+    });
+  });
+});
+
+describe('LocationService.getCurrentLayoutView', () => {
+  it('returns null when the location does not exist', async () => {
+    const service = serviceWith({
+      findById: jest.fn().mockResolvedValue(null),
+    });
+    await expect(service.getCurrentLayoutView('loc_missing')).resolves.toBeNull();
+  });
+
+  it('throws DATA_INTEGRITY_ERROR when the location has no layout', async () => {
+    const service = serviceWith({
+      findById: jest.fn().mockResolvedValue(locationFixture('loc_library', 1)),
+      findCurrentLayout: jest.fn().mockResolvedValue(null),
+    });
+    await expect(
+      service.getCurrentLayoutView('loc_library'),
+    ).rejects.toMatchObject({
+      status: HttpStatus.INTERNAL_SERVER_ERROR,
+      code: 'DATA_INTEGRITY_ERROR',
+    });
+  });
+
+  it('returns the current layout view including portals', async () => {
+    const layout = layoutFixture();
+    layout.layoutJson = {
+      ...layout.layoutJson,
+      portals: [
+        {
+          id: 'portal_library_exit',
+          bounds: { minX: -2, minY: 0, minZ: -2.4, maxX: 2, maxY: 2.2, maxZ: -1 },
+          prompt: '离开图书馆',
+          targetLocationId: 'loc_campus',
+        },
+      ],
+    };
+    const service = serviceWith({
+      findById: jest.fn().mockResolvedValue(locationFixture('loc_library', 1)),
+      findCurrentLayout: jest.fn().mockResolvedValue(layout),
+    });
+    const view = await service.getCurrentLayoutView('loc_library');
+    expect(view).toMatchObject({
+      id: 'layout_library_v2',
+      locationId: 'loc_library',
+      portals: [
+        {
+          id: 'portal_library_exit',
+          prompt: '离开图书馆',
+          targetLocationId: 'loc_campus',
+        },
+      ],
     });
   });
 });

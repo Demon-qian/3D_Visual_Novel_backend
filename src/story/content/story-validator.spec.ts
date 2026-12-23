@@ -62,6 +62,7 @@ function validContent(): StoryContent {
               completedNodeId: 'node_done',
             },
           ],
+          portals: [],
         },
       },
     ],
@@ -201,6 +202,147 @@ function issueText(issues: StoryValidationIssue[]): string {
 function expectIssue(issues: StoryValidationIssue[], pattern: RegExp): void {
   expect(issueText(issues)).toMatch(pattern);
 }
+
+describe('portal validation', () => {
+  function contentWithPortals(): StoryContent {
+    const content = validContent();
+    const secondLocation = {
+      id: 'loc_b',
+      name: '地点 B',
+      description: null,
+      sortOrder: 2,
+    };
+    content.locations.push(secondLocation);
+    const layoutB = structuredClone(must(content.sceneLayouts[0]));
+    layoutB.id = 'layout_b_v1';
+    layoutB.locationId = 'loc_b';
+    const zoneB = must(layoutB.layout.triggerZones[0]);
+    zoneB.id = 'zone_b';
+    zoneB.entryNodeId = 'node_b_entry';
+    zoneB.completedNodeId = 'node_b_done';
+    layoutB.layout.portals = [];
+    content.sceneLayouts.push(layoutB);
+    const layoutA = must(content.sceneLayouts[0]);
+    layoutA.layout.portals = [
+      {
+        id: 'portal_a_to_b',
+        bounds: { minX: 0.5, minY: 0, minZ: 0.5, maxX: 1, maxY: 2, maxZ: 1 },
+        prompt: '前往 B',
+        targetLocationId: 'loc_b',
+      },
+    ];
+    layoutB.layout.portals = [
+      {
+        id: 'portal_b_to_a',
+        bounds: { minX: 0.5, minY: 0, minZ: 0.5, maxX: 1, maxY: 2, maxZ: 1 },
+        prompt: '返回 A',
+        targetLocationId: 'loc_a',
+      },
+    ];
+    content.storyNodes.push(
+      {
+        id: 'node_b_entry',
+        locationId: 'loc_b',
+        nodeType: 'story',
+        endingType: null,
+        speaker: null,
+        text: 'B 入口',
+        rewardFragmentId: null,
+      },
+      {
+        id: 'node_b_done',
+        locationId: 'loc_b',
+        nodeType: 'completed',
+        endingType: null,
+        speaker: null,
+        text: 'B 完成',
+        rewardFragmentId: null,
+      },
+    );
+    content.storyChoices.push({
+      id: 'choice_b_entry_ok',
+      nodeId: 'node_b_entry',
+      text: '知道了',
+      nextNodeId: null,
+      sortOrder: 0,
+      prerequisite: null,
+    });
+    return content;
+  }
+
+  it('accepts bidirectional non-overlapping portals reachable from spawn', () => {
+    const result = validateStoryPackageData(
+      validManifest(),
+      contentWithPortals(),
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it('rejects a portal targeting a missing location or itself', () => {
+    const missing = contentWithPortals();
+    must(must(missing.sceneLayouts[0]).layout.portals[0]).targetLocationId =
+      'loc_missing';
+    expectIssue(expectInvalid(validManifest(), missing), /目标地点不存在/);
+
+    const self = contentWithPortals();
+    must(must(self.sceneLayouts[0]).layout.portals[0]).targetLocationId =
+      'loc_a';
+    expectIssue(expectInvalid(validManifest(), self), /不能指向当前地点/);
+  });
+
+  it('rejects duplicate portal ids across layouts', () => {
+    const content = contentWithPortals();
+    const layoutB = must(content.sceneLayouts[1]);
+    must(layoutB.layout.portals[0]).id = 'portal_a_to_b';
+    expectIssue(expectInvalid(validManifest(), content), /门户 ID 重复/);
+  });
+
+  it('rejects portals overlapping solids or overlapping each other', () => {
+    const overlappingSolid = contentWithPortals();
+    const layoutA = must(overlappingSolid.sceneLayouts[0]);
+    layoutA.layout.geometry.buildings.push({
+      id: 'blocking_box',
+      type: 'box',
+      bounds: { minX: 0.5, minY: 0, minZ: 0.5, maxX: 1, maxY: 2, maxZ: 1 },
+    });
+    expectIssue(
+      expectInvalid(validManifest(), overlappingSolid),
+      /门户与 blocking_box 重叠/,
+    );
+
+    const overlappingPortals = contentWithPortals();
+    const layoutA2 = must(overlappingPortals.sceneLayouts[0]);
+    layoutA2.layout.portals.push({
+      id: 'portal_a_second',
+      bounds: { minX: 0.6, minY: 0, minZ: 0.6, maxX: 1, maxY: 2, maxZ: 1 },
+      prompt: '另一个入口',
+      targetLocationId: 'loc_b',
+    });
+    expectIssue(
+      expectInvalid(validManifest(), overlappingPortals),
+      /门户与 portal_a_second 重叠/,
+    );
+  });
+
+  it('rejects an unreachable portal and a portal without a return exit', () => {
+    const blocked = contentWithPortals();
+    const layoutA = must(blocked.sceneLayouts[0]);
+    layoutA.layout.geometry.colliders.push({
+      id: 'wall',
+      type: 'box',
+      bounds: { minX: -2, minY: 0, minZ: 0.4, maxX: 2, maxY: 2, maxZ: 0.6 },
+    });
+    expectIssue(expectInvalid(validManifest(), blocked), /门户从出生点不可达/);
+
+    const oneWay = contentWithPortals();
+    const layoutB = must(oneWay.sceneLayouts[1]);
+    layoutB.layout.portals = [];
+    expectIssue(
+      expectInvalid(validManifest(), oneWay),
+      /门户缺少回到当前地点的出口/,
+    );
+  });
+});
 
 describe('story content validation', () => {
   describe('positive cases', () => {

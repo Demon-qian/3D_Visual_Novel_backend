@@ -30,6 +30,7 @@ function incomingLayout(): SceneLayoutContent {
           completedNodeId: 'node_library_done',
         },
       ],
+      portals: [],
     },
   };
 }
@@ -61,6 +62,7 @@ describe('layout version drift guard', () => {
         triggerZones: source.layout.triggerZones,
         geometry: source.layout.geometry,
         spawn: { yaw: 0, z: 0, y: 0, x: 0 },
+        portals: source.layout.portals,
       },
     });
 

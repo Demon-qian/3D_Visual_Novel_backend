@@ -45,6 +45,7 @@ const locationData: LocationWithLayout = {
         completedNodeId: 'node_library_done',
       },
     ],
+    portals: [],
   },
 };
 

@@ -238,5 +238,13 @@
     "nextNodeId": "node_rooftop_fn_02",
     "sortOrder": 0,
     "prerequisite": null
+  },
+  {
+    "id": "choice_campus_notice_01_ok",
+    "nodeId": "node_campus_notice_01",
+    "text": "把公告栏的内容记下来",
+    "nextNodeId": null,
+    "sortOrder": 0,
+    "prerequisite": null
   }
 ]

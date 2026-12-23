@@ -1,8 +1,182 @@
 [
   {
-    "id": "layout_library_v3",
+    "id": "layout_campus_v1",
+    "locationId": "loc_campus",
+    "layoutVersion": 1,
+    "schemaVersion": 1,
+    "compatibleFromVersion": 1,
+    "layout": {
+      "spawn": {
+        "x": 0,
+        "y": 0,
+        "z": 0,
+        "yaw": 3.141592653589793
+      },
+      "geometry": {
+        "buildings": [
+          {
+            "id": "bld_campus_library",
+            "type": "box",
+            "bounds": {
+              "minX": -18,
+              "minY": 0,
+              "minZ": 10,
+              "maxX": -8,
+              "maxY": 5,
+              "maxZ": 18
+            }
+          },
+          {
+            "id": "bld_campus_old_building",
+            "type": "box",
+            "bounds": {
+              "minX": 8,
+              "minY": 0,
+              "minZ": 10,
+              "maxX": 18,
+              "maxY": 5,
+              "maxZ": 18
+            }
+          },
+          {
+            "id": "bld_campus_rooftop_wing",
+            "type": "box",
+            "bounds": {
+              "minX": -4,
+              "minY": 0,
+              "minZ": 22,
+              "maxX": 4,
+              "maxY": 6,
+              "maxZ": 28
+            }
+          },
+          {
+            "id": "bld_campus_notice_board",
+            "type": "box",
+            "bounds": {
+              "minX": 4,
+              "minY": 0,
+              "minZ": 3.6,
+              "maxX": 8,
+              "maxY": 2.5,
+              "maxZ": 4
+            }
+          }
+        ],
+        "colliders": [
+          {
+            "id": "col_campus_library",
+            "type": "box",
+            "bounds": {
+              "minX": -18,
+              "minY": 0,
+              "minZ": 10,
+              "maxX": -8,
+              "maxY": 5,
+              "maxZ": 18
+            }
+          },
+          {
+            "id": "col_campus_old_building",
+            "type": "box",
+            "bounds": {
+              "minX": 8,
+              "minY": 0,
+              "minZ": 10,
+              "maxX": 18,
+              "maxY": 5,
+              "maxZ": 18
+            }
+          },
+          {
+            "id": "col_campus_rooftop_wing",
+            "type": "box",
+            "bounds": {
+              "minX": -4,
+              "minY": 0,
+              "minZ": 22,
+              "maxX": 4,
+              "maxY": 6,
+              "maxZ": 28
+            }
+          },
+          {
+            "id": "col_campus_notice_board",
+            "type": "box",
+            "bounds": {
+              "minX": 4,
+              "minY": 0,
+              "minZ": 3.6,
+              "maxX": 8,
+              "maxY": 2.5,
+              "maxZ": 4
+            }
+          }
+        ]
+      },
+      "triggerZones": [
+        {
+          "id": "zone_campus_notice",
+          "bounds": {
+            "minX": 3,
+            "minY": 0,
+            "minZ": 4,
+            "maxX": 9,
+            "maxY": 2,
+            "maxZ": 7
+          },
+          "prompt": "查看校园公告栏",
+          "entryNodeId": "node_campus_notice_01",
+          "completedNodeId": "node_campus_notice_done"
+        }
+      ],
+      "portals": [
+        {
+          "id": "portal_campus_library",
+          "bounds": {
+            "minX": -15,
+            "minY": 0,
+            "minZ": 8.4,
+            "maxX": -11,
+            "maxY": 2.2,
+            "maxZ": 10
+          },
+          "prompt": "进入图书馆",
+          "targetLocationId": "loc_library"
+        },
+        {
+          "id": "portal_campus_old_building",
+          "bounds": {
+            "minX": 11,
+            "minY": 0,
+            "minZ": 8.4,
+            "maxX": 15,
+            "maxY": 2.2,
+            "maxZ": 10
+          },
+          "prompt": "进入旧教学楼",
+          "targetLocationId": "loc_old_building"
+        },
+        {
+          "id": "portal_campus_rooftop",
+          "bounds": {
+            "minX": -2,
+            "minY": 0,
+            "minZ": 20.4,
+            "maxX": 2,
+            "maxY": 2.2,
+            "maxZ": 22
+          },
+          "prompt": "前往天台",
+          "targetLocationId": "loc_rooftop"
+        }
+      ]
+    }
+  },
+  {
+    "id": "layout_library_v4",
     "locationId": "loc_library",
-    "layoutVersion": 3,
+    "layoutVersion": 4,
     "schemaVersion": 1,
     "compatibleFromVersion": 1,
     "layout": {
@@ -153,13 +327,28 @@
           "entryNodeId": "node_library_01",
           "completedNodeId": "node_library_done"
         }
+      ],
+      "portals": [
+        {
+          "id": "portal_library_exit",
+          "bounds": {
+            "minX": -2,
+            "minY": 0,
+            "minZ": -2.4,
+            "maxX": 2,
+            "maxY": 2.2,
+            "maxZ": -1
+          },
+          "prompt": "离开图书馆",
+          "targetLocationId": "loc_campus"
+        }
       ]
     }
   },
   {
-    "id": "layout_loc_old_building_v2",
+    "id": "layout_loc_old_building_v3",
     "locationId": "loc_old_building",
-    "layoutVersion": 2,
+    "layoutVersion": 3,
     "schemaVersion": 1,
     "compatibleFromVersion": 1,
     "layout": {
@@ -324,13 +513,28 @@
           "entryNodeId": "node_building_lk_01",
           "completedNodeId": "node_building_lk_done"
         }
+      ],
+      "portals": [
+        {
+          "id": "portal_old_building_exit",
+          "bounds": {
+            "minX": -2,
+            "minY": 0,
+            "minZ": -2.4,
+            "maxX": 2,
+            "maxY": 2.2,
+            "maxZ": -1
+          },
+          "prompt": "离开旧教学楼",
+          "targetLocationId": "loc_campus"
+        }
       ]
     }
   },
   {
-    "id": "layout_loc_rooftop_v2",
+    "id": "layout_loc_rooftop_v3",
     "locationId": "loc_rooftop",
-    "layoutVersion": 2,
+    "layoutVersion": 3,
     "schemaVersion": 1,
     "compatibleFromVersion": 1,
     "layout": {
@@ -518,6 +722,21 @@
           "prompt": "望向围栏缝隙",
           "entryNodeId": "node_rooftop_fn_01",
           "completedNodeId": "node_rooftop_fn_done"
+        }
+      ],
+      "portals": [
+        {
+          "id": "portal_rooftop_exit",
+          "bounds": {
+            "minX": -2,
+            "minY": 0,
+            "minZ": -4.4,
+            "maxX": 2,
+            "maxY": 2.2,
+            "maxZ": -3
+          },
+          "prompt": "离开天台",
+          "targetLocationId": "loc_campus"
         }
       ]
     }

@@ -81,6 +81,20 @@ export class TriggerZoneDto {
   completedNodeId!: string;
 }
 
+export class PortalDto {
+  @ApiProperty({ example: 'portal_campus_library' })
+  id!: string;
+
+  @ApiProperty({ type: BoundsDto })
+  bounds!: BoundsDto;
+
+  @ApiProperty({ example: '进入图书馆' })
+  prompt!: string;
+
+  @ApiProperty({ example: 'loc_library' })
+  targetLocationId!: string;
+}
+
 export class SceneLayoutDto {
   @ApiProperty({ example: 'layout_library_v1' })
   id!: string;
@@ -105,4 +119,10 @@ export class SceneLayoutDto {
 
   @ApiProperty({ type: [TriggerZoneDto] })
   triggerZones!: TriggerZoneDto[];
+
+  @ApiProperty({
+    type: [PortalDto],
+    description: '阶段六新增：校园建筑门口/室内出口的门户（旧布局为空数组）',
+  })
+  portals!: PortalDto[];
 }

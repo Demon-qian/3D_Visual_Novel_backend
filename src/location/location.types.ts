@@ -3,6 +3,7 @@ import type {
   BoundsDto,
   GeometryBoxDto,
   LayoutSpawnDto,
+  PortalDto,
   SceneLayoutDto,
   TriggerZoneDto,
 } from './dto/layout.dto';
@@ -54,6 +55,15 @@ function cloneTriggerZones(
   }));
 }
 
+function clonePortals(portals: LayoutContent['portals']): PortalDto[] {
+  return (portals ?? []).map((portal) => ({
+    id: portal.id,
+    bounds: cloneBounds(portal.bounds),
+    prompt: portal.prompt,
+    targetLocationId: portal.targetLocationId,
+  }));
+}
+
 export const LayoutDtoFactory = {
   toLocationView(location: LocationEntity): LocationView {
     return {
@@ -79,6 +89,7 @@ export const LayoutDtoFactory = {
         colliders: cloneGeometryBoxes(content.geometry.colliders),
       },
       triggerZones: cloneTriggerZones(content.triggerZones),
+      portals: clonePortals(content.portals),
     };
   },
 };

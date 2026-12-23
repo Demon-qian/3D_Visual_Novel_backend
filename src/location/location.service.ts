@@ -77,6 +77,29 @@ export class LocationService {
     return results;
   }
 
+  /**
+   * 只读获取地点当前布局（未开局预览校园用）；不涉及 playthrough、不写任何状态。
+   * 地点不存在返回 null；地点存在但缺布局视为数据完整性问题。
+   */
+  async getCurrentLayoutView(
+    locationId: string,
+    manager?: EntityManager,
+  ): Promise<SceneLayoutView | null> {
+    const location = await this.repository.findById(locationId, manager);
+    if (!location) {
+      return null;
+    }
+    const layout = await this.repository.findCurrentLayout(locationId, manager);
+    if (!layout) {
+      throw new DomainException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'DATA_INTEGRITY_ERROR',
+        `地点 ${locationId} 缺少场景布局`,
+      );
+    }
+    return this.compose(location, layout).layout;
+  }
+
   async getLocationWithCurrentLayout(
     locationId: string,
     manager?: EntityManager,

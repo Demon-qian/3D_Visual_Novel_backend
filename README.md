@@ -156,6 +156,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - 认证：`POST /api/auth/login`（bcrypt 校验、不存在用户也执行固定 dummy bcrypt、进程内限流预占/失败退避、cost 低于配置时重哈希）、`GET /api/auth/session`、`POST /api/auth/logout`（需 CSRF）。会话使用 HttpOnly + Secure + SameSite 的 HMAC 签名无状态 Cookie（`SESSION_SECRET_PREVIOUS` 支持轮换验签），同时签发非 HttpOnly 的 CSRF Cookie，写请求通过 `X-CSRF-Token` 双提交校验；`/api/auth/**` 响应带 `Cache-Control: no-store`，5xx 对外统一“服务器内部错误”。
 - 归属与 guard：`RequireAuthGuard`、`CurrentUser`、`CsrfGuard`、`PlaythroughOwnershipGuard`；Guard 从 DTO `playthroughId` / 路径参数校验归属，Service 再二次校验；ended 存档返回 422 `INVALID_STATE`，无任何 playthrough 才返回 404；进度接口按会话用户校验归属（403 `PLAYTHROUGH_FORBIDDEN`）。
 - 地点列表：`GET /api/locations`（需登录）按 `sortOrder` 升序返回全部地点，供大厅/漫游层做地点切换。
+- 只读布局（阶段六新增）：`GET /api/locations/:locationId/layout`（需登录，`BusinessIdPipe` 校验）返回当前布局 DTO（含 `portals`）；未开局预览校园使用，不创建 playthrough、不写 checkpoint、不改变进度；错误 400 `VALIDATION_FAILED` / 401 / 404 `LOCATION_NOT_FOUND` / 500 `DATA_INTEGRITY_ERROR`。
 - 进度与图鉴：`GET /api/playthroughs/current/progress`（需登录）返回全量碎片收集状态、各地点当前布局触发区完成状态与到访状态（无存档返回空骨架），用于大厅图鉴展示。
 - 安全加固（2026-12-20）：CSRF token 内嵌进签名会话 token（写请求必须 `Cookie == X-CSRF-Token == 会话内嵌值`，旧会话因无内嵌值需重新登录）；带 `Origin`/`Referer` 的写请求必须命中 `CORS_ORIGIN` 白名单（归一化后比较），否则 403 `ORIGIN_FORBIDDEN` 并带 `Cache-Control: no-store` 与 `Vary: Origin`；`/api/auth/login` 额外强制要求 Origin/Referer 命中白名单（两者都没有也拒绝，防 login CSRF；非浏览器客户端登录请显式带 `Origin` 或 `Referer`）；API 响应附加 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、`Content-Security-Policy: default-src 'self'`，生产环境（`NODE_ENV=production` 且 `COOKIE_SECURE=true`）下发 HSTS；`SchemaMigrationRegistry` 显式迁移注册表（`needsMigration` 独立判断）接入快照 schemaVersion / 幂等响应 response_schema_version / 布局 schemaVersion：注册了迁移才允许读旧版本并按当前结构校验，未注册或迁移失败（抛错/返回空/畸形结果）一律明确拒绝（409 `SAVE_SCHEMA_UNSUPPORTED` / `IDEMPOTENCY_RESPONSE_UNSUPPORTED` / `LAYOUT_SCHEMA_UNSUPPORTED`），不静默迁移、不重置、不泄漏原始 500。
 - 图鉴失败语义（严格拒绝，不降级、不伪造数据）：图鉴复用 `GET /current` 的归属与 checkpoint 校验，旧存档 schema/content/layout 不兼容时返回 409（`SAVE_SCHEMA_UNSUPPORTED` / `SAVE_CONTENT_INCOMPATIBLE` / `LAYOUT_INCOMPATIBLE` / `LAYOUT_SCHEMA_UNSUPPORTED`）或 500 `DATA_INTEGRITY_ERROR`，前端大厅展示可读错误、错误码与 requestId 并提供重试，不静默迁移或重置。
@@ -169,7 +170,7 @@ MySQL 连接说明：本地/CI 的隔离 MySQL 8 默认使用 `caching_sha2_pass
 - `manifest.json`：`schemaVersion`、`contentVersion`、`compatibleFromVersion`（兼容范围唯一来源）
 - `locations.json`、`fragments.json`、`scene-layouts.json`、`story-nodes.json`、`story-choices.json`
 
-当前内容为 v2.2.0：3 地点（图书馆 / 旧教学楼 / 天台）、3 布局、5 触发区、5 碎片、30 节点、29 选项、双结局（真结局需集齐 ≥4 个碎片）；4 条触发区链各含 1 个可选侧分支节点（不影响主链与结局条件）。三个布局均带程序化 box 几何（建筑/碰撞体：书架、桌椅、黑板墙、储物柜、水箱、围栏等），出生点 `yaw=π` 面向触发区；图书馆为 `layout_library_v3`（layoutVersion=3）、旧教学楼 `layout_loc_old_building_v2`（layoutVersion=2）、天台 `layout_loc_rooftop_v2`（layoutVersion=2），均 `compatibleFromVersion=1`；旧 `layout_library_v1` / `layout_library_v2` / 旧教学楼与天台 v1 行由 seed 保留为历史行，供旧存档继续使用。
+阶段六（2026-12-23，内容 v2.3.0）新增 `loc_campus`（`sortOrder=0`，新游戏首地点）与 `layout_campus_v1`（4 个程序化 box 建筑：图书馆楼/旧教学楼/天台翼楼/公告栏），校园放 1 个信息触发区 `zone_campus_notice`（→ `node_campus_notice_01` → `choice_campus_notice_01_ok` 回漫游 → `node_campus_notice_done`，不发碎片）；布局顶层新增 `portals`（6 个：校园 3 入口 + 3 室内出口，默认 `[]` 兼容旧布局行）。为携带 `portals`，室内布局提升版本并换新 ID：`layout_library_v4`（v4）、`layout_loc_old_building_v3`（v3）、`layout_loc_rooftop_v3`（v3），旧布局行保留；`contentVersion=2.3.0`、`compatibleFromVersion=1.0.0`。当前内容：4 地点（校园/图书馆/旧教学楼/天台）、4 布局、6 门户、6 触发区、5 碎片、32 节点、30 选项、双结局（真结局需 ≥4 碎片）。v1.0.0 发布口径仍冻结为 3 地点/5 触发区/30 节点/29 选项/252 单测/40 集成测试/129 前端测试，阶段六数字另行记录。
 
 ```bash
 npm run validate:story                   # 校验 content/story
@@ -223,4 +224,4 @@ npm run test:integration
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md` 与 `plans/发布验收清单.md`。
 
-阶段六（3D 校园门户与内容扩展）已定决策见 `docs/阶段六-校园与美术升级已定决策.md`，待实施方案见 `plans/阶段六-校园门户与内容扩展方案.md`（均尚未实施）。
+阶段六（3D 校园门户与内容扩展）已定决策见 `docs/阶段六-校园与美术升级已定决策.md`，实施方案见 `plans/阶段六-校园门户与内容扩展方案.md`。第 1 步后端基础设施已落地（2026-12-23）：内容 v2.3.0（4 地点/4 布局/6 门户/6 触发区/32 节点/30 选项）、`portals` schema 与校验、只读 `GET /api/locations/:locationId/layout`、OpenAPI 与前端 `schema.d.ts` 同步；`npm run verify` 22 suites / 260 tests、`npm run test:integration` 3 suites / 43 tests、`npm run schema:check -- --test` 通过。

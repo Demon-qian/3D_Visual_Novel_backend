@@ -254,6 +254,80 @@
         ]
       }
     },
+    "/api/locations/{locationId}/layout": {
+      "get": {
+        "description": "阶段六新增：未开局预览校园使用。只读当前布局 DTO，不创建 playthrough、不写 checkpoint、不改变进度。",
+        "operationId": "LocationController_getLayout",
+        "parameters": [
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "description": "地点业务 ID",
+            "schema": {
+              "example": "loc_campus",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneLayoutDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数校验失败（VALIDATION_FAILED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证（UNAUTHENTICATED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "地点不存在（LOCATION_NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "数据完整性错误（DATA_INTEGRITY_ERROR）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "只读获取地点当前布局",
+        "tags": [
+          "locations"
+        ]
+      }
+    },
     "/api/playthroughs/new": {
       "post": {
         "description": "在 sortOrder 最小地点创建 active playthrough（version=1）并写入初始 checkpoint。",
@@ -1066,6 +1140,32 @@
           "completedNodeId"
         ]
       },
+      "PortalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "portal_campus_library"
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/BoundsDto"
+          },
+          "prompt": {
+            "type": "string",
+            "example": "进入图书馆"
+          },
+          "targetLocationId": {
+            "type": "string",
+            "example": "loc_library"
+          }
+        },
+        "required": [
+          "id",
+          "bounds",
+          "prompt",
+          "targetLocationId"
+        ]
+      },
       "SceneLayoutDto": {
         "type": "object",
         "properties": {
@@ -1100,6 +1200,13 @@
             "items": {
               "$ref": "#/components/schemas/TriggerZoneDto"
             }
+          },
+          "portals": {
+            "description": "阶段六新增：校园建筑门口/室内出口的门户（旧布局为空数组）",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalDto"
+            }
           }
         },
         "required": [
@@ -1110,7 +1217,8 @@
           "compatibleFromVersion",
           "spawn",
           "geometry",
-          "triggerZones"
+          "triggerZones",
+          "portals"
         ]
       },
       "NodeViewDto": {

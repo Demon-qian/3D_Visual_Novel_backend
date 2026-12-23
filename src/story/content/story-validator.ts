@@ -106,14 +106,13 @@ function cellKey(gx: number, gz: number): string {
 }
 
 /**
- * 从出生点出发按网格 BFS，判断玩家中心能否在 base 层到达触发区内部。
- * 网格范围取出生点与触发区（含 0.5m 容差）的并集，避免只围绕触发区裁剪。
+ * 从出生点出发按网格 BFS，判断玩家中心能否在 base 层到达目标区域内部。
+ * 网格范围取出生点与目标区域（含 0.5m 容差）的并集，避免只围绕目标区域裁剪。
  */
-function canReachZone(
+function canReachBounds(
   layout: SceneLayoutContent['layout'],
-  zone: SceneLayoutContent['layout']['triggerZones'][number],
+  bounds: BoxBounds,
 ): boolean {
-  const bounds = zone.bounds;
   const margin = 0.5;
   const spawn = layout.spawn;
   const startGx = Math.round(spawn.x / LAYOUT_GRID_STEP);
@@ -243,6 +242,7 @@ export function validateStoryGraph(
   const layoutVersionKeys = new Set<string>();
   const triggerZoneIdOwners = new Map<string, string>();
   const triggerZones: Array<{ layout: SceneLayoutContent; zone: SceneLayoutContent['layout']['triggerZones'][number] }> = [];
+  const portalIdOwners = new Map<string, string>();
 
   for (const layout of content.sceneLayouts) {
     if (layoutIdSet.has(layout.id)) {
@@ -287,6 +287,54 @@ export function validateStoryGraph(
       }
       triggerZones.push({ layout, zone });
     }
+
+    const portals = layout.layout.portals ?? [];
+    for (const portal of portals) {
+      const portalPath = `sceneLayouts.${layout.id}.layout.portals.${portal.id}`;
+      const existingOwner = portalIdOwners.get(portal.id);
+      if (existingOwner !== undefined) {
+        addIssue(
+          portalPath,
+          `门户 ID 重复：${portal.id}（已出现在 ${existingOwner}）`,
+        );
+      } else {
+        portalIdOwners.set(portal.id, layout.id);
+      }
+      if (portal.targetLocationId === layout.locationId) {
+        addIssue(
+          `${portalPath}.targetLocationId`,
+          `门户不能指向当前地点：${portal.targetLocationId}`,
+        );
+      }
+      if (!locationById.has(portal.targetLocationId)) {
+        addIssue(
+          `${portalPath}.targetLocationId`,
+          `门户目标地点不存在：${portal.targetLocationId}`,
+        );
+      }
+      const solids = [
+        ...layout.layout.geometry.buildings,
+        ...layout.layout.geometry.colliders,
+      ];
+      for (const box of solids) {
+        const overlapsX =
+          portal.bounds.minX < box.bounds.maxX &&
+          portal.bounds.maxX > box.bounds.minX;
+        const overlapsZ =
+          portal.bounds.minZ < box.bounds.maxZ &&
+          portal.bounds.maxZ > box.bounds.minZ;
+        const overlapsY =
+          portal.bounds.minY < box.bounds.maxY &&
+          portal.bounds.maxY > box.bounds.minY;
+        if (overlapsX && overlapsZ && overlapsY) {
+          addIssue(
+            portalPath,
+            `门户与 ${box.id} 重叠：${portal.id}`,
+          );
+          break;
+        }
+      }
+    }
   }
 
   for (const location of content.locations) {
@@ -295,6 +343,76 @@ export function validateStoryGraph(
     );
     if (!hasLayout) {
       addIssue(`locations.${location.id}`, `地点至少需要 1 个场景布局：${location.id}`);
+    }
+  }
+
+  // 门户校验：目标地点有布局、可从出生点到达、同一布局内门户互不重叠、校园↔室内双向可达。
+  const layoutByLocation = new Map<string, SceneLayoutContent>();
+  for (const layout of content.sceneLayouts) {
+    const existing = layoutByLocation.get(layout.locationId);
+    if (!existing || layout.layoutVersion > existing.layoutVersion) {
+      layoutByLocation.set(layout.locationId, layout);
+    }
+  }
+  for (const layout of content.sceneLayouts) {
+    const portals = layout.layout.portals ?? [];
+    for (let i = 0; i < portals.length; i += 1) {
+      const portal = portals[i];
+      if (!portal) {
+        continue;
+      }
+      const portalPath = `sceneLayouts.${layout.id}.layout.portals.${portal.id}`;
+      const targetLayout = layoutByLocation.get(portal.targetLocationId);
+      if (!targetLayout && locationById.has(portal.targetLocationId)) {
+        addIssue(
+          `${portalPath}.targetLocationId`,
+          `门户目标地点缺少场景布局：${portal.targetLocationId}`,
+        );
+      }
+      if (
+        isBlockedAt(layout.layout, layout.layout.spawn.x, layout.layout.spawn.z)
+      ) {
+        // spawn blocked already reported above
+      } else if (!canReachBounds(layout.layout, portal.bounds)) {
+        addIssue(portalPath, `门户从出生点不可达：${portal.id}`);
+      }
+      for (let j = i + 1; j < portals.length; j += 1) {
+        const other = portals[j];
+        if (!other) {
+          continue;
+        }
+        const overlapsX =
+          portal.bounds.minX < other.bounds.maxX &&
+          portal.bounds.maxX > other.bounds.minX;
+        const overlapsZ =
+          portal.bounds.minZ < other.bounds.maxZ &&
+          portal.bounds.maxZ > other.bounds.minZ;
+        if (overlapsX && overlapsZ) {
+          addIssue(
+            portalPath,
+            `门户与 ${other.id} 重叠：${portal.id}`,
+          );
+        }
+      }
+    }
+  }
+  // 校园↔室内双向可达：任何带门户的布局，其门户目标地点也必须存在回到当前地点的门户。
+  for (const layout of content.sceneLayouts) {
+    const portals = layout.layout.portals ?? [];
+    for (const portal of portals) {
+      const targetLayout = layoutByLocation.get(portal.targetLocationId);
+      if (!targetLayout) {
+        continue;
+      }
+      const hasReturn = (targetLayout.layout.portals ?? []).some(
+        (item) => item.targetLocationId === layout.locationId,
+      );
+      if (!hasReturn) {
+        addIssue(
+          `sceneLayouts.${layout.id}.layout.portals.${portal.id}.targetLocationId`,
+          `门户缺少回到当前地点的出口：${portal.id} -> ${portal.targetLocationId}`,
+        );
+      }
     }
   }
 
@@ -436,7 +554,7 @@ export function validateStoryGraph(
         `sceneLayouts.${layout.id}.layout.spawn`,
         `出生点被建筑/碰撞体占用：${layout.id}`,
       );
-    } else if (!canReachZone(layout.layout, zone)) {
+    } else if (!canReachBounds(layout.layout, zone.bounds)) {
       addIssue(
         zonePath,
         `触发区从出生点不可达：${zone.id}（请检查建筑/碰撞体是否堵住通道）`,

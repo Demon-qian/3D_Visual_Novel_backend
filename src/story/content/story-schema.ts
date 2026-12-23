@@ -157,10 +157,19 @@ const triggerZoneSchema = z.strictObject({
   completedNodeId: businessIdSchema,
 });
 
+const portalSchema = z.strictObject({
+  id: businessIdSchema,
+  bounds: boundsSchema,
+  prompt: z.string().trim().min(1).max(200),
+  targetLocationId: businessIdSchema,
+});
+
 export const layoutContentSchemaV1 = z.strictObject({
   spawn: spawnSchema,
   geometry: geometrySchemaV1,
   triggerZones: z.array(triggerZoneSchema).min(1, '布局至少需要 1 个触发区'),
+  // 阶段六新增门户；旧布局行缺省为 []，保持向后兼容。
+  portals: z.array(portalSchema).default([]),
 });
 
 export type LayoutContent = z.infer<typeof layoutContentSchemaV1>;

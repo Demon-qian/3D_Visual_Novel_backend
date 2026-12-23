@@ -1,5 +1,11 @@
 [
   {
+    "id": "loc_campus",
+    "name": "校园",
+    "description": "教学楼之间的广场在暮色里安静下来，公告栏上的海报被风掀起一角。",
+    "sortOrder": 0
+  },
+  {
     "id": "loc_library",
     "name": "图书馆",
     "description": "午后尘埃在木质书架间缓慢下沉，公告栏上的旧海报边缘卷起。",

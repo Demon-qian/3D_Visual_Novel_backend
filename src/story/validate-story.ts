@@ -20,8 +20,12 @@ async function main(): Promise<void> {
     (count, layout) => count + layout.layout.triggerZones.length,
     0,
   );
+  const portalCount = content.sceneLayouts.reduce(
+    (count, layout) => count + (layout.layout.portals?.length ?? 0),
+    0,
+  );
   console.log(
-    `Story validation passed: content v${manifest.contentVersion} (schema v${manifest.schemaVersion}), locations=${content.locations.length}, layouts=${content.sceneLayouts.length}, triggerZones=${triggerZoneCount}, fragments=${content.fragments.length}, nodes=${content.storyNodes.length}, choices=${content.storyChoices.length}`,
+    `Story validation passed: content v${manifest.contentVersion} (schema v${manifest.schemaVersion}), locations=${content.locations.length}, layouts=${content.sceneLayouts.length}, portals=${portalCount}, triggerZones=${triggerZoneCount}, fragments=${content.fragments.length}, nodes=${content.storyNodes.length}, choices=${content.storyChoices.length}`,
   );
 }
 

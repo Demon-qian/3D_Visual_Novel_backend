@@ -268,5 +268,23 @@
     "speaker": null,
     "text": "围栏外的楼群亮起零星灯火，风里夹着远处操场广播收尾的杂音。",
     "rewardFragmentId": null
+  },
+  {
+    "id": "node_campus_notice_01",
+    "locationId": "loc_campus",
+    "nodeType": "story",
+    "endingType": null,
+    "speaker": null,
+    "text": "公告栏上贴着社团招新与失物招领的旧纸片，最底下压着一张手写的值日表，日期停在某个夏天。",
+    "rewardFragmentId": null
+  },
+  {
+    "id": "node_campus_notice_done",
+    "locationId": "loc_campus",
+    "nodeType": "completed",
+    "endingType": null,
+    "speaker": null,
+    "text": "公告栏上的字迹已经归档，暮色里只剩下被风掀起的纸角。",
+    "rewardFragmentId": null
   }
 ]
