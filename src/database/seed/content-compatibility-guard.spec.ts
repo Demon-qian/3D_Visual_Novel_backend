@@ -69,6 +69,20 @@ describe('layout version drift guard', () => {
     expect(findLayoutVersionConflicts([stored], [source])).toEqual([]);
   });
 
+  it('treats a stored layout without portals as identical to incoming portals: []', () => {
+    const source = incomingLayout();
+    const { portals: _portals, ...withoutPortals } = source.layout;
+    const stored = storedLayout({
+      layoutJson: {
+        spawn: withoutPortals.spawn,
+        geometry: withoutPortals.geometry,
+        triggerZones: withoutPortals.triggerZones,
+      },
+    });
+
+    expect(findLayoutVersionConflicts([stored], [source])).toEqual([]);
+  });
+
   it('reports layout content changes made without bumping layoutVersion', () => {
     const source = incomingLayout();
     const stored = storedLayout({

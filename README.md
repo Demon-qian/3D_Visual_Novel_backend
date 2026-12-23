@@ -224,4 +224,4 @@ npm run test:integration
 
 实施计划与验收清单见 `plans/阶段一-工程底座与契约基线.md` 与 `plans/发布验收清单.md`。
 
-阶段六（3D 校园门户与内容扩展）已定决策见 `docs/阶段六-校园与美术升级已定决策.md`，实施方案见 `plans/阶段六-校园门户与内容扩展方案.md`。第 1 步后端基础设施已落地（2026-12-23）：内容 v2.3.0（4 地点/4 布局/6 门户/6 触发区/32 节点/30 选项）、`portals` schema 与校验、只读 `GET /api/locations/:locationId/layout`、OpenAPI 与前端 `schema.d.ts` 同步；`npm run verify` 22 suites / 260 tests、`npm run test:integration` 3 suites / 43 tests、`npm run schema:check -- --test` 通过。
+阶段六（3D 校园门户与内容扩展）已定决策见 `docs/阶段六-校园与美术升级已定决策.md`，实施方案见 `plans/阶段六-校园门户与内容扩展方案.md`。第 1 步后端基础设施已落地（2026-12-23）：内容 v2.3.0（4 地点/4 布局/6 门户/6 触发区/32 节点/30 选项）、`portals` schema 与校验、只读 `GET /api/locations/:locationId/layout`、OpenAPI 与前端 `schema.d.ts` 同步；第 1 步审查修复（2026-12-23）：门户校验加固（与同布局 `triggerZones` 的 XZ/Y 重叠、`canReachBounds` 要求目标 Y 与玩家身体高度相交）、seed 布局漂移守卫比较前把缺省 `portals` 归一化为 `[]`（旧无 portals 行不再误判漂移）、seed 漂移集成测试按 id 定位 `layout_library_v4`；`npm run verify` 22 suites / 261 tests、`npm run test:integration` 3 suites / 43 tests、`npm run schema:check -- --test` 通过。

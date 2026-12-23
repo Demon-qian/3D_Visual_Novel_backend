@@ -72,6 +72,17 @@ function overlapsPlayerHeightAt(bounds: BoxBounds, feetY: number): boolean {
   );
 }
 
+function boundsOverlap(a: BoxBounds, b: BoxBounds): boolean {
+  return (
+    a.minX < b.maxX &&
+    a.maxX > b.minX &&
+    a.minY < b.maxY &&
+    a.maxY > b.minY &&
+    a.minZ < b.maxZ &&
+    a.maxZ > b.minZ
+  );
+}
+
 function overlapsCircle(
   x: number,
   z: number,
@@ -118,6 +129,10 @@ function canReachBounds(
   const startGx = Math.round(spawn.x / LAYOUT_GRID_STEP);
   const startGz = Math.round(spawn.z / LAYOUT_GRID_STEP);
   if (isBlockedAt(layout, spawn.x, spawn.z)) {
+    return false;
+  }
+  // 目标区域的 Y 区间必须与玩家身体高度相交，否则站在同一 XZ 也无法触发
+  if (!overlapsPlayerHeightAt(bounds, spawn.y)) {
     return false;
   }
   const inZone = (x: number, z: number): boolean =>
@@ -317,19 +332,19 @@ export function validateStoryGraph(
         ...layout.layout.geometry.colliders,
       ];
       for (const box of solids) {
-        const overlapsX =
-          portal.bounds.minX < box.bounds.maxX &&
-          portal.bounds.maxX > box.bounds.minX;
-        const overlapsZ =
-          portal.bounds.minZ < box.bounds.maxZ &&
-          portal.bounds.maxZ > box.bounds.minZ;
-        const overlapsY =
-          portal.bounds.minY < box.bounds.maxY &&
-          portal.bounds.maxY > box.bounds.minY;
-        if (overlapsX && overlapsZ && overlapsY) {
+        if (boundsOverlap(portal.bounds, box.bounds)) {
           addIssue(
             portalPath,
             `门户与 ${box.id} 重叠：${portal.id}`,
+          );
+          break;
+        }
+      }
+      for (const zone of layout.layout.triggerZones) {
+        if (boundsOverlap(portal.bounds, zone.bounds)) {
+          addIssue(
+            portalPath,
+            `门户与触发区 ${zone.id} 重叠：${portal.id}`,
           );
           break;
         }
@@ -381,13 +396,7 @@ export function validateStoryGraph(
         if (!other) {
           continue;
         }
-        const overlapsX =
-          portal.bounds.minX < other.bounds.maxX &&
-          portal.bounds.maxX > other.bounds.minX;
-        const overlapsZ =
-          portal.bounds.minZ < other.bounds.maxZ &&
-          portal.bounds.maxZ > other.bounds.minZ;
-        if (overlapsX && overlapsZ) {
+        if (boundsOverlap(portal.bounds, other.bounds)) {
           addIssue(
             portalPath,
             `门户与 ${other.id} 重叠：${portal.id}`,

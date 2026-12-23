@@ -226,7 +226,7 @@ describe('portal validation', () => {
     layoutA.layout.portals = [
       {
         id: 'portal_a_to_b',
-        bounds: { minX: 0.5, minY: 0, minZ: 0.5, maxX: 1, maxY: 2, maxZ: 1 },
+        bounds: { minX: 2, minY: 0, minZ: 2, maxX: 3, maxY: 2, maxZ: 3 },
         prompt: '前往 B',
         targetLocationId: 'loc_b',
       },
@@ -234,7 +234,7 @@ describe('portal validation', () => {
     layoutB.layout.portals = [
       {
         id: 'portal_b_to_a',
-        bounds: { minX: 0.5, minY: 0, minZ: 0.5, maxX: 1, maxY: 2, maxZ: 1 },
+        bounds: { minX: 2, minY: 0, minZ: 2, maxX: 3, maxY: 2, maxZ: 3 },
         prompt: '返回 A',
         targetLocationId: 'loc_a',
       },
@@ -303,7 +303,7 @@ describe('portal validation', () => {
     layoutA.layout.geometry.buildings.push({
       id: 'blocking_box',
       type: 'box',
-      bounds: { minX: 0.5, minY: 0, minZ: 0.5, maxX: 1, maxY: 2, maxZ: 1 },
+      bounds: { minX: 2, minY: 0, minZ: 2, maxX: 3, maxY: 2, maxZ: 3 },
     });
     expectIssue(
       expectInvalid(validManifest(), overlappingSolid),
@@ -314,13 +314,28 @@ describe('portal validation', () => {
     const layoutA2 = must(overlappingPortals.sceneLayouts[0]);
     layoutA2.layout.portals.push({
       id: 'portal_a_second',
-      bounds: { minX: 0.6, minY: 0, minZ: 0.6, maxX: 1, maxY: 2, maxZ: 1 },
+      bounds: { minX: 2.1, minY: 0, minZ: 2.1, maxX: 3, maxY: 2, maxZ: 3 },
       prompt: '另一个入口',
       targetLocationId: 'loc_b',
     });
     expectIssue(
       expectInvalid(validManifest(), overlappingPortals),
       /门户与 portal_a_second 重叠/,
+    );
+
+    const overlappingZone = contentWithPortals();
+    const layoutA3 = must(overlappingZone.sceneLayouts[0]);
+    layoutA3.layout.portals[0]!.bounds = {
+      minX: -1,
+      minY: 0,
+      minZ: -1,
+      maxX: 1,
+      maxY: 2,
+      maxZ: 1,
+    };
+    expectIssue(
+      expectInvalid(validManifest(), overlappingZone),
+      /门户与触发区 zone_a 重叠/,
     );
   });
 
@@ -330,9 +345,24 @@ describe('portal validation', () => {
     layoutA.layout.geometry.colliders.push({
       id: 'wall',
       type: 'box',
-      bounds: { minX: -2, minY: 0, minZ: 0.4, maxX: 2, maxY: 2, maxZ: 0.6 },
+      bounds: { minX: -10, minY: 0, minZ: 0.4, maxX: 10, maxY: 2, maxZ: 0.6 },
     });
     expectIssue(expectInvalid(validManifest(), blocked), /门户从出生点不可达/);
+
+    const wrongHeight = contentWithPortals();
+    const layoutAHeight = must(wrongHeight.sceneLayouts[0]);
+    layoutAHeight.layout.portals[0]!.bounds = {
+      minX: 2,
+      minY: 3,
+      minZ: 2,
+      maxX: 3,
+      maxY: 4,
+      maxZ: 3,
+    };
+    expectIssue(
+      expectInvalid(validManifest(), wrongHeight),
+      /门户从出生点不可达/,
+    );
 
     const oneWay = contentWithPortals();
     const layoutB = must(oneWay.sceneLayouts[1]);

@@ -348,14 +348,17 @@ describe('content and demo user seed (real MySQL)', () => {
 
       const layoutFile = join(contentDirectory, 'scene-layouts.json');
       const layouts = JSON.parse(readFileSync(layoutFile, 'utf8')) as Array<{
+        id: string;
         layout: { triggerZones: Array<{ bounds: { maxX: number } }> };
       }>;
-      const firstLayout = layouts[0];
-      const firstZone = firstLayout?.layout.triggerZones[0];
-      if (!firstLayout || !firstZone) {
-        throw new Error('scene-layouts.json 缺少触发区');
+      const targetLayout = layouts.find(
+        (layout) => layout.id === 'layout_library_v4',
+      );
+      const targetZone = targetLayout?.layout.triggerZones[0];
+      if (!targetLayout || !targetZone) {
+        throw new Error('scene-layouts.json 缺少 layout_library_v4 触发区');
       }
-      firstZone.bounds.maxX = 5;
+      targetZone.bounds.maxX = 5;
       writeFileSync(layoutFile, JSON.stringify(layouts), 'utf8');
 
       await expect(

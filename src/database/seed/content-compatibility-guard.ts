@@ -106,6 +106,21 @@ export function findHistoryUniqueKeyConflicts(
  * 否则旧存档/日志记录的 layoutVersion 会被错误地当作新布局继续使用，
  * 前端也无法凭 layoutVersion 判断布局已变化。
  */
+/**
+ * 比较前归一化 layoutJson：schema 对缺省 portals 注入 []，但库里可能仍保留
+ * 无 portals 字段的同版本旧行；缺省 portals 与 [] 语义等价，不应判为漂移。
+ */
+function normalizeLayoutJsonForComparison(value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  if (record.portals === undefined) {
+    return { ...record, portals: [] };
+  }
+  return record;
+}
+
 export function findLayoutVersionConflicts(
   existingLayouts: readonly StoredLayoutRow[],
   incomingLayouts: readonly SceneLayoutContent[],
@@ -124,7 +139,8 @@ export function findLayoutVersionConflicts(
       existing.schemaVersion !== layout.schemaVersion ||
       existing.compatibleFromVersion !== layout.compatibleFromVersion;
     const contentChanged =
-      canonicalJson(existing.layoutJson) !== canonicalJson(layout.layout);
+      canonicalJson(normalizeLayoutJsonForComparison(existing.layoutJson)) !==
+      canonicalJson(normalizeLayoutJsonForComparison(layout.layout));
     if (metadataChanged || contentChanged) {
       issues.push(
         `布局 ${layout.id}（${layout.locationId}#${layout.layoutVersion}）内容发生变化但 layoutVersion 未提升；请提升 layoutVersion 并使用新的布局 ID`,
