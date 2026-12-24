@@ -213,7 +213,7 @@ npm run test:integration
 ## 已完成状态与后续阶段
 
 - 后端阶段一范围已落地并收紧正确性：工程底座与 CI、数据库与 migration/seed、剧情校验、运行时 TypeORM、认证与归属、最小垂直切片接口与业务级真实 MySQL 集成测试；显式 `playthroughId` 幂等语义已固定；seed 新增布局版本漂移守卫与历史唯一键守卫，写入改为按主键 `save()`。
-- 内容状态：`content/story` 已扩展至 v2.2.0（3 地点、5 触发区、5 碎片、30 节点、29 选项、双结局），三个地点布局均带程序化几何（图书馆 `layout_library_v3`，旧教学楼/天台 v2）；`validate:story` 额外校验出生点无遮挡与触发区可达；v1 存档可在 v2 内容下无损继续（旧布局行保留、`compatibleFromVersion=1`）。
+- 内容状态：`content/story` 已扩展至 v2.3.0（4 地点、4 布局、6 门户、6 触发区、5 碎片、32 节点、30 选项、双结局；校园 `loc_campus` 为 `sortOrder=0` 首地点，`layout_campus_v1` 含 4 个程序化建筑与信息触发区，室内布局升级为 `layout_library_v4` / `layout_loc_old_building_v3` / `layout_loc_rooftop_v3` 并带 `portals`，旧布局行保留）；`validate:story` 额外校验出生点无遮挡、触发区可达与门户重叠/Y 轴合法性；`compatibleFromVersion=1.0.0`，v1 存档可在后续内容下无损继续。v2.2.0 为阶段五 v1.0.0 发布口径（3 地点、5 触发区、30 节点、29 选项），阶段六扩展见本节末尾与上文“剧情内容与校验”。
 - 跨端状态：前端已接入登录/大厅/Three.js 漫游（程序化场景、Pointer Lock、包围盒碰撞、触发区判定）/对话/结局 UI 与地点切换，三地点几何已可在真实浏览器中走位、绕行与触发，实机跑通“登录—新游戏—跨 3 地点收集 5 碎片—真结局—刷新恢复”；大厅已展示碎片图鉴与各地点探索进度（`GET /api/playthroughs/current/progress`）。
 - 阶段四收尾（2026-12-21）：旧存档迁移方案确认为“当前无旧 schema 需要迁移，三个迁移注册表默认空表，未注册即 409 严格拒绝、不静默迁移/重置”，不新增演示迁移或破坏性升级；单测断言三处默认空表，集成测试补旧 `schemaVersion=0` 快照读写拒绝且状态不变。将来需要破坏性 schema 升级时，在对应 `SchemaMigrationRegistry.register()` 注册显式迁移并同步版本/兼容声明与测试。
 - 阶段五联调狗粮（2026-12-21，已完成）：真实 MySQL 集成测试补普通结局与前置条件拒绝、跨用户归属、版本冲突、非法选项/节点/状态、已完成触发区只读、旧 schema 拒绝等覆盖（3 suites / 40 tests）；真实浏览器走查（内置浏览器 + CDP 模拟 Pointer Lock）跑通登录恢复—新游戏—三地点走位绕行与触发—侧分支回主链—普通结局—刷新恢复—跨三地点 5 碎片真结局（version 32）—大厅图鉴与事实源一致—图鉴 409 失败态与重试，控制台无 error/warn；后端 `npm run verify` 22 suites / 252 tests（含生产配置 smoke 检查单测 9 条）、`openapi:check` 一致；`npm audit --omit=dev --audit-level=moderate` 0 漏洞。
