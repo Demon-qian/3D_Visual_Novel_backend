@@ -2,6 +2,8 @@
 
 后端技术栈：NestJS 11 + TypeScript 5.9 + MySQL + TypeORM + OpenAPI；不使用 Docker。
 
+文档索引与阶段状态总表见 [`docs/README.md`](docs/README.md)（阶段一~六设计说明与 `plans/` 方案/验收记录逐一对应）。
+
 ## 环境要求
 
 - Node 22.23.4、npm 10.9.9（见 `.nvmrc` 与 `package.json`）
